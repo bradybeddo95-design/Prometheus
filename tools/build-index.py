@@ -20,7 +20,7 @@ ver=hashlib.sha256(open(os.path.join(here,'..','store.js'),'rb').read()).hexdige
 rep('<head>\n','<head><meta name="robots" content="noindex,nofollow">\n<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png"><link rel="icon" type="image/svg+xml" href="icon.svg"><link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png"><link rel="manifest" href="manifest.webmanifest"><meta name="apple-mobile-web-app-title" content="Prometheus">\n')
 sub(r'<title>.*?</title>','<title>Prometheus</title>')
 rep('initial-scale=1">\n<title>','initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#46729e" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#2c4a68" media="(prefers-color-scheme: dark)">\n<title>')
-rep('<h1>District 6 Pre-Fire Plans</h1><div class="hsub">The Promethean Gift</div>','<h1>Prometheus</h1><div class="hsub">District 6 Pre-plans</div>')
+rep('<h1>District 6 Pre-Fire Plans</h1><div class="hsub">The Promethean Gift</div>','<h1>District 6 Pre-plans</h1><div class="hsub">The Promethean Gift</div>')
 rep('<body>\n<header class="top">',f'<body>\n<script src="store.js?v={ver}"></script>\n<header class="top">')
 CSS='''
 .top{padding-top:calc(18px + env(safe-area-inset-top,0px))}.hbtns{white-space:nowrap}
