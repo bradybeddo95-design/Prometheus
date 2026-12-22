@@ -128,7 +128,7 @@ header.top .hsub{font-size:13px;font-weight:600;opacity:.85;letter-spacing:.02em
 <script>try{const t=localStorage.getItem('d6theme');if(t)document.documentElement.dataset.theme=t}catch{}</script>
 </head>
 <body>
-<script src="store.js?v=4134eb90d9"></script><script src="view3d.js?v=1318894a20"></script>
+<script src="store.js?v=d5ac8c8b0a"></script><script src="view3d.js?v=1318894a20"></script>
 <header class="top">
   <div class="row">
     <div><h1>District 6 Pre-plans</h1><div class="hsub">The Promethean Gift</div></div>
@@ -263,7 +263,7 @@ function srchEd(a,b,max){if(Math.abs(a.length-b.length)>max)return max+1;let p2=
 function srchHit(hay,q){const H=srchWords(hay),Q=srchWords(q);if(!Q.length)return true;const hs=H.join(' ');
   return Q.every(w=>H.some(h=>h.startsWith(w)||(/^\d/.test(w)?false:w.length>=4&&(srchEd(w,h,w.length>=8?2:1)<=(w.length>=8?2:1)||(h.length>w.length&&srchEd(w,h.slice(0,w.length),1)<=1))))||hs.includes(w))}
 const DIS=[['printed','Plan books'],['ispy','iSpy'],['cresa','CRESA'],['pub','Pub files']];
-function dissem(p){if(p.status!=='complete')return '';const d=p.dissem||{};
+function dissem(p){if(p.status!=='complete'||!(window.PROM&&PROM.isManager&&PROM.isManager()))return '';const d=p.dissem||{};
   return `<fieldset class="dis"><legend>Disseminated</legend>${DIS.map(([k,l])=>`<label><input type="checkbox" data-dis="${k}" ${d[k]?'checked':''} ${S.admin!==true?'disabled':''}> ${l}${d[k]?` <span class="small mut">${fmtD(d[k].at)}${d[k].who?' · '+esc(d[k].who):''}</span>`:''}</label>`).join('')}</fieldset>`}
 function renderQueue(){
   const byAddr=(a,b)=>houseNo(a.address)-houseNo(b.address)||String(a.address).localeCompare(b.address);

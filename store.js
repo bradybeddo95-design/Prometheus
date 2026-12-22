@@ -207,5 +207,5 @@ const user={id:async()=>{await ready;return ses.name||''},profiles:async ids=>{c
 const downloads={save:async({filename,data})=>{const blob=data instanceof Blob?data:new Blob([data],{type:'application/pdf'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename||'plan.pdf';document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);return{status:'saved'}}};
 const sample=async()=>{throw err('unavailable')};
 window.claude={use:async n=>n==='db'?(await ready,db):n==='user'?user:n==='downloads'?downloads:n==='sample'?sample:null};
-window.PROM={plan:async f=>openText(O,await (await (async()=>{const r=await get3(f);if(!r.ok)throw err('read-failed');return r})()).arrayBuffer()),isEditor:isEd,canAsk:()=>!!(inbox&&inbox.url),ask};
+window.PROM={plan:async f=>openText(O,await (await (async()=>{const r=await get3(f);if(!r.ok)throw err('read-failed');return r})()).arrayBuffer()),isEditor:isEd,isManager:isMgr,canAsk:()=>!!(inbox&&inbox.url),ask};
 })();
