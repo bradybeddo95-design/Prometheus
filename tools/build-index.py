@@ -25,9 +25,7 @@ rep('<body>\n<header class="top">',f'<body>\n<script src="store.js?v={ver}"></sc
 CSS='''
 .top{padding-top:calc(18px + env(safe-area-inset-top,0px))}.hbtns{white-space:nowrap}
 .lseg .lt{min-width:0;overflow-wrap:anywhere}@media(max-width:640px){.lseg button{flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;padding:8px 12px;min-height:64px}.lseg .lc{min-width:0}}
-#pgate{position:fixed;inset:0;z-index:9999;overflow:auto;display:grid;place-items:center;padding:24px;background:#14263a;color:#fff}
-#pgate form{width:min(360px,100%);display:grid;gap:10px}#pgate img{border-radius:16px}#pgate h1{margin:6px 0 0;font-size:34px}#pgate p{margin:0;opacity:.9}#pgate label{margin-top:12px;font-weight:600}
-#pgate input{min-height:50px;padding:0 14px;border-radius:8px;border:1px solid #8aa3bd;font-size:18px;background:#fff;color:#111}#pgate button{min-height:50px;border:0;border-radius:8px;background:#ffb52e;color:#14263a;font:700 18px inherit;font-family:inherit;cursor:pointer}#pgate button:disabled{opacity:.6}#pgm{min-height:1.4em;color:#ffd58a;opacity:1}
+.mapctl #zme[aria-pressed=true]{background:#0a6fd8;border-color:#0a6fd8;color:#fff}
 .msearch{position:relative;margin-bottom:10px;z-index:6}.msearch input{width:100%;box-sizing:border-box;min-height:48px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:17px}
 .msres{position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--card);border:1px solid var(--line);border-radius:10px;max-height:min(50vh,380px);overflow:auto;box-shadow:0 8px 24px #0004}.msres:empty{display:none}
 .msres button{display:flex;justify-content:space-between;gap:10px;align-items:center;width:100%;min-height:48px;padding:8px 14px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.msres button:last-child{border-bottom:0}.msres button:hover,.msres button:focus-visible{background:light-dark(#eef4fb,#26323f)}.msres .t{font-size:13px;white-space:nowrap;color:var(--mut)}.msres .t.has{color:light-dark(#0b57b0,#8cc0ff);font-weight:700}.msres p{margin:0;padding:14px;color:var(--mut)}
@@ -106,5 +104,26 @@ sub(r"`<a class=\"btn pri sm\" style=\"display:inline-flex;align-items:center;te
 rep("const gone=!pl&&S.rm&&S.rm[String(pid)];","const gone=false;")
 rep('${!pl&&!gone&&S.ex&&S.ex[String(pid)]?',"${false?")
 rep('<button class="btn sm" id="addl">Add or remove lots</button>','')
+# my location (Brady 12-21): the position stays on the device
+rep('<g id="gPin"></g></svg>','<g id="gPin"></g><g id="gMe" pointer-events="none"></g></svg>')
+rep('line-height:1.05">Sat</button></div>','line-height:1.05">Sat</button><button id="zme" type="button" aria-label="My location" title="My location" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" style="position:static;display:block;margin:auto;width:22px;height:22px;cursor:inherit;pointer-events:none" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>')
+rep("function full(){drawParcels();drawLabels();drawPins()}",r"""function full(){drawParcels();drawLabels();drawPins();drawMe()}
+let ME=null,meW=null,meGo=false;
+function drawMe(){const g=$('#gMe'),b=$('#zme');if(b)b.setAttribute('aria-pressed',String(meW!=null));if(!g)return;if(!ME){g.innerHTML='';return}
+  const [x,y]=P(ME.lon,ME.lat),s=px(),r=ME.acc/111320*K;
+  g.innerHTML=`<circle cx="${x}" cy="${y}" r="${r}" fill="#0a84ff" fill-opacity=".14" stroke="#0a84ff" stroke-opacity=".5" stroke-width="${s}"/><circle cx="${x}" cy="${y}" r="${9*s}" fill="#fff"/><circle cx="${x}" cy="${y}" r="${6.5*s}" fill="#0a84ff"/>`}
+function meStop(){if(meW!=null)navigator.geolocation.clearWatch(meW);meW=null;ME=null;meGo=false}
+function meCenter(){const [x,y]=P(ME.lon,ME.lat),o=S.base&&S.base.d6||[];
+  const lo=o.map(p=>p[0]),la=o.map(p=>p[1]);if(o.length&&(ME.lon<Math.min(...lo)-.03||ME.lon>Math.max(...lo)+.03||ME.lat<Math.min(...la)-.03||ME.lat>Math.max(...la)+.03)){meStop();drawMe();toast('You are outside the District 6 map');return}
+  const r=ME.acc/111320*K;mapGo([x-r/2,y-r/2,x+r/2,y+r/2],70)}
+function meTap(){
+  if(!navigator.geolocation){toast('This device can\u2019t share its location');return}
+  if(ME){meCenter();return}
+  if(meW!=null)return;meGo=true;toast('Finding your location\u2026');
+  meW=navigator.geolocation.watchPosition(p=>{if(view()!=='map'){meStop();return}
+    ME={lon:p.coords.longitude,lat:p.coords.latitude,acc:p.coords.accuracy||0};if(meGo){meGo=false;meCenter()}drawMe()},
+    e=>{if(ME&&e.code!==1)return;meStop();drawMe();toast(e.code===1?'Location is blocked. Allow it for this site in your browser settings.':'Your location could not be found. Try again outside.')},
+    {enableHighAccuracy:true,maximumAge:5000,timeout:20000});drawMe()}""")
+rep("$('#zf').onclick=()=>{fit();setVB()};","$('#zf').onclick=()=>{fit();setVB()};$('#zme').onclick=meTap;drawMe();")
 open(sys.argv[2],'w').write(s)
 print('index ok',len(s))

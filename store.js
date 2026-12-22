@@ -1,7 +1,9 @@
-/* Prometheus: sign-in, decryption and shared saving for the static crew site.
-   Everything about a plan is stored encrypted (AES-256-GCM). data/keys.json holds the data key wrapped by the crew
-   passcode; data/editors.json holds one wrapped box per editor {data key, GitHub key, name, role}.
-   Published by the sync: data/plans.bin and p/*.bin. Written by editors (and merged by the sync): data/live.bin. */
+/* Prometheus: public viewing, editor sign-in and shared saving for the static crew site.
+   Anyone can view: data/keys.json holds the public key "open", which reads data/pub.bin, p/*.bin and the "pub" half of
+   data/live.json. Gate and lockbox codes are masked in all of those. The full copies (data/plans.bin and the "full" half
+   of data/live.json) need the private data key, which comes from an editor code or the crew passcode:
+   data/editors.json has one wrapped box per editor {data key, GitHub key, name, role}.
+   The sync publishes plans; editors write data/live.json. */
 (function(){
 'use strict';
 const host=location.hostname,seg=location.pathname.split('/').filter(Boolean)[0]||'';
@@ -30,7 +32,7 @@ const openBox=async(raw,box)=>JSON.parse(dec.decode(await open(await aes(raw),un
 const sealBox=async(raw,o)=>b64(await seal(await aes(raw),enc.encode(JSON.stringify(o))));
 
 /* ---------- state ---------- */
-let ses=get(SES),K=null,plansDoc=null,live={field:{},changes:{},status:{}},loaded=false,offline=false;
+let ses=get(SES),K=null,O=null,plansDoc=null,live={field:{},changes:{},status:{}},loaded=false,offline=false;
 let pending=get(PEND)||[];
 const listeners=[];
 const isEd=()=>!!(ses&&ses.token),isMgr=()=>isEd()&&ses.role==='manager';
@@ -51,6 +53,21 @@ function merge3(b,a,s){   // b = common base, a = theirs, s = mine; mine wins a 
   if(isO(a)&&isO(s)){const B=isO(b)?b:{},o={};for(const k of new Set([...Object.keys(a),...Object.keys(s)])){const v=merge3(B[k],a[k],s[k]);if(v!==undefined)o[k]=v}return o}
   if(Array.isArray(a)&&Array.isArray(s)){const B=keyed(Array.isArray(b)?b:[]),A=keyed(a),S=keyed(s),o=[];for(const k of new Set([...S.keys(),...A.keys()])){const v=merge3(B.get(k),A.get(k),S.get(k));if(v!==undefined)o.push(v)}return o}
   return s}
+/* codes: a field that talks about a code, keypad or lock box loses its numbers in the public copy (tools/sync.py has the same rules) */
+const HIDE='[code hidden]',SENS=/\b(codes?|combo|combination|passcode|password|pin|key ?pad|lock ?box)\b|\bgates?\W{0,3}\d{3}/i,NUM=/[#*]?\d(?:[\s\-]?\d){2,}[#*]?/g;
+const SKIP=new Set(['date','id','who','updatedAt','updatedBy','moves','walls','created','by','plan','status','scope']);
+const mask=t=>t.split(/(<[^>]*>)/).map((x,i)=>i%2?x:x.replace(NUM,HIDE)).join('');
+function redact(o){
+  if(typeof o==='string')return SENS.test(o.replace(/<[^>]*>/g,''))?mask(o):o;
+  if(Array.isArray(o))return o.map(redact);
+  if(!isO(o))return o;
+  const own=Object.keys(o).filter(k=>!SKIP.has(k)),hit=SENS.test(own.map(k=>typeof o[k]==='string'||typeof o[k]==='number'&&k==='t'?String(o[k]).replace(/<[^>]*>/g,''):'').join(' ')),r={...o};
+  for(const k of own)r[k]=typeof o[k]==='string'?(hit?mask(o[k]):o[k]):redact(o[k]);
+  return r}
+const redactLive=l=>({...l,field:Object.fromEntries(Object.entries(l.field||{}).map(([i,f])=>[i,redact(f)])),changes:Object.fromEntries(Object.entries(l.changes||{}).map(([i,f])=>[i,redact(f)]))});
+const LIVE='data/live.json';
+async function readLive(bytes){const c=JSON.parse(dec.decode(bytes));return JSON.parse(await openText(K||O,unb64(K?c.full:c.pub)))}
+async function packLive(l){return enc.encode(JSON.stringify({v:1,full:b64(await sealText(K,JSON.stringify(l))),pub:b64(await sealText(O,JSON.stringify(redactLive(l))))}))}
 function apply(l,ops){for(const o of ops){const c=l[o.c]||(l[o.c]={});if(o.op==='delete')delete c[o.id];else if(o.op==='merge')c[o.id]=merge3(o.b,c[o.id],clone(o.d));else if(o.op==='set')c[o.id]=clone(o.d);else c[o.id]={...(c[o.id]||{}),...clone(o.d)}}return l}
 function cols(){const l=apply(clone(live),pending),out={plans:{},field:l.field||{},changes:l.changes||{},existing:(plansDoc||{}).existing||{}};
   for(const [id,p] of Object.entries((plansDoc||{}).plans||{})){const s=(l.status||{})[id];out.plans[id]=s?{...p,...s}:p}
@@ -59,17 +76,17 @@ function snap(name){const c=cols()[name]||{};const docs=Object.keys(c).map(id=>(
 let last={};
 function notify(){for(const l of listeners){try{const s=snap(l.name),j=JSON.stringify(s.docs.map(d=>[d.id,d.data()]));if(l.j===j)continue;l.j=j;l.cb(s)}catch(e){console.warn(e)}}}
 async function load(){
-  const pb=await file('data/plans.bin');plansDoc=JSON.parse(await openText(K,pb));
-  let lb=null;if(isEd()){try{lb=(await apiFile('data/live.bin')).bytes}catch(e){if(e.code==='bad-key')note('Your editor access stopped working. Ask the plan manager for a new code.');}}
-  if(!lb)lb=await file('data/live.bin');
-  live=JSON.parse(await openText(K,lb));loaded=true;notify()}
+  plansDoc=JSON.parse(await openText(K||O,await file(K?'data/plans.bin':'data/pub.bin')));
+  let lb=null;if(isEd()){try{lb=(await apiFile(LIVE)).bytes}catch(e){if(e.code==='bad-key')note('Your editor access stopped working. Ask the plan manager for a new code.');}}
+  if(!lb)lb=await file(LIVE);
+  live=await readLive(lb);loaded=true;notify()}
 
 /* saving: read the newest shared file, replay this device's edits on it, write it back; retry if someone else saved first */
 let chain=Promise.resolve();
 const flush=()=>chain=chain.then(doFlush,doFlush);
 async function doFlush(){if(!pending.length||!isEd())return;let st=0;
-  for(let i=0;i<6;i++){const g=await apiFile('data/live.bin');const cur=g.bytes?JSON.parse(await openText(K,g.bytes)):{field:{},changes:{},status:{}};
-    const ops=pending.slice(),next=apply(cur,ops);const r=await apiPut('data/live.bin',await sealText(K,JSON.stringify(next)),g.sha,'Field edits');
+  for(let i=0;i<6;i++){const g=await apiFile(LIVE);const cur=g.bytes?await readLive(g.bytes):{field:{},changes:{},status:{}};
+    const ops=pending.slice(),next=apply(cur,ops);const r=await apiPut(LIVE,await packLive(next),g.sha,'Field edits');
     if(r.ok){live=next;pending=pending.slice(ops.length);put(PEND,pending.length?pending:null);notify();return}
     st=r.status;if(st!==409&&st!==422)break;await new Promise(f=>setTimeout(f,300*(i+1)+Math.random()*400))}
   throw err(st===401?'bad-key':st===403||st===404?'no-permission':'not-saved','GitHub answered '+st)}
@@ -99,24 +116,16 @@ async function signIn(code){
   const eds=await file('data/editors.json','json').catch(()=>({editors:[]}));
   for(const e of eds.editors||[]){try{const o=await openBox(raw,e.box);return{...o,id:e.id,...(o.role==='manager'?{kek:b64(raw)}:{})}}catch{}}
   return null}
-function gate(msg){return new Promise(res=>{
-  const g=document.createElement('div');g.id='pgate';g.innerHTML='<form><img src="icon-192.png" alt="" width="72" height="72"><h1>Prometheus</h1><p>District 6 crew map and field checks</p><label for="pgc">Crew passcode or editor code</label><input id="pgc" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required><p id="pgm" role="alert"></p><button>Open</button></form>';
-  document.body.append(g);$('pgm').textContent=msg||'';if(matchMedia('(hover:hover)').matches)$('pgc').focus();
-  g.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=g.querySelector('button');b.disabled=true;b.textContent='Checking…';$('pgm').textContent='';
-    try{const s=await signIn($('pgc').value);if(s){put(SES,s);ses=s;g.remove();res();return}$('pgm').textContent='That code didn’t work. Check the spelling and try again.'}
-    catch(x){$('pgm').textContent='Couldn’t reach the site. Check your connection and try again.'}
-    b.disabled=false;b.textContent='Open'}})}
 function signOut(){put(SES,null);put(PEND,null);location.reload()}
 (async()=>{
   if(document.readyState==='loading')await new Promise(r=>addEventListener('DOMContentLoaded',r));
-  if(!ses||!ses.dk)await gate();
-  for(;;){K=await aes(unb64(ses.dk));
-    try{await load();break}catch(e){
-      if(e.name==='OperationError'){put(SES,null);ses=null;await gate('The passcode has changed. Enter the new one.');continue}   // data key was replaced
+  for(;;){
+    try{if(!O)O=await aes(unb64((await file('data/keys.json','json')).open));K=ses&&ses.dk?await aes(unb64(ses.dk)):null;await load();break}catch(e){
+      if(e.name==='OperationError'&&K){put(SES,null);ses=null;continue}   // data key was replaced
       note('Plans can’t be loaded. Check your connection.');await new Promise(r=>setTimeout(r,5000))}}
-  if(isEd()){try{const l=(await editorsFile()).j;const me=(l.editors||[]).find(e=>e.id===ses.id);if(!me){put(PEND,null);put(SES,{dk:ses.dk,role:'viewer'});location.reload();return}
+  if(isEd()){try{const l=(await editorsFile()).j;const me=(l.editors||[]).find(e=>e.id===ses.id);if(!me){put(PEND,null);put(SES,null);location.reload();return}
       if(ses.kek){const o=await openBox(unb64(ses.kek),me.box);ses={...ses,...o};put(SES,ses)}}catch{}
-    if(ses.name)try{localStorage.setItem('d6fullname',ses.name)}catch{}
+    if(ses&&ses.name)try{localStorage.setItem('d6fullname',ses.name)}catch{}
     if(pending.length)flush().catch(()=>{})}
   document.documentElement.classList.toggle('editor',isEd());
   unlocked();note('');button();
@@ -126,7 +135,7 @@ function signOut(){put(SES,null);put(PEND,null);location.reload()}
 
 /* ---------- account dialog: sign out, editors (manager) ---------- */
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-function button(){const h=document.querySelector('.hbtns');if(!h||$('pacc'))return;const b=document.createElement('button');b.id='pacc';b.type='button';b.className='thm';b.style.marginRight='8px';b.textContent=isMgr()?'Manager':isEd()?'Editor':'View only';b.onclick=account;h.prepend(b)}
+function button(){const h=document.querySelector('.hbtns');if(!h||$('pacc'))return;const b=document.createElement('button');b.id='pacc';b.type='button';b.className='thm';b.style.marginRight='8px';b.textContent=isMgr()?'Manager':isEd()?'Editor':ses?'View only':'Edit';b.onclick=account;h.prepend(b)}
 function dlg(html){const d=$('dlg');d.innerHTML='<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="pdt"><div class="card">'+html+'</div></div>';d.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>d.innerHTML='');return d}
 const X='<button type="button" class="btn" data-x>Close</button>';
 const newCode=()=>{const A='abcdefghjkmnpqrstuvwxyz23456789';let s='';while(s.length<16){const v=rnd(1)[0];if(v<248)s+=A[v%31]}return s.match(/.{4}/g).join('-')};
@@ -134,9 +143,14 @@ async function editorsFile(){const g=await apiFile('data/editors.json');return{s
 async function saveEditors(j,sha){const r=await apiPut('data/editors.json',enc.encode(JSON.stringify(j,null,1)),sha,'Update editor access');if(!r.ok)throw err('not-saved','GitHub answered '+r.status)}
 async function goodToken(t){const r=await fetch(API,{cache:'no-store',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+t}});if(!r.ok)return r.status===401?'GitHub didn’t accept that key.':'That key can’t open this repository.';const p=(await r.json()).permissions||{};return p.push||p.admin?'':'That key can’t save here. Give it Contents: Read and write for this repository.'}
 const FLD='style="width:100%;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;box-sizing:border-box"';
+function askCode(){
+  const d=dlg('<h2 id="pdt">Become an editor</h2><form id="pcf"><label for="pgc">Editor code from the plan manager</label><input id="pgc" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required '+FLD+'><p class="small" id="pgm" role="alert"></p><p class="acts"><button class="btn pri">Start editing</button>'+X+'</p></form>');
+  $('pgc').focus();$('pcf').onsubmit=async e=>{e.preventDefault();const b=d.querySelector('.btn.pri'),m=$('pgm');b.disabled=true;m.textContent='Checking…';
+    try{const s=await signIn($('pgc').value);if(s){put(SES,s);location.reload();return}m.textContent='That code didn’t work. Check it and try again. A new code can take a minute or two to start working.'}
+    catch{m.textContent='Couldn’t reach the site. Check your connection and try again.'}b.disabled=false}}
 function account(){
-  if(isMgr())return people();
-  const d=dlg('<h2 id="pdt">'+(isEd()?'Signed in as '+esc(ses.name):'View only')+'</h2><p>'+(isEd()?'Your quick edits save for everyone.':'To make edits, sign out and enter an editor code from the plan manager.')+'</p><p class="acts"><button class="btn" id="pso" type="button">Sign out</button>'+X+'</p>'+(isEd()?'':'<details style="margin-top:12px"><summary>Plan manager setup</summary><form id="psf"><label for="psn">Your first and last name</label><input id="psn" required autocomplete="name" '+FLD+'><label for="pst" style="display:block;margin-top:10px">GitHub key</label><input id="pst" type="password" required autocomplete="off" placeholder="github_pat_…" '+FLD+'><p class="small" id="psm" role="alert"></p><p class="acts"><button class="btn pri">Set up editing</button></p></form></details>'));
+  if(isMgr())return people();if(!ses)return askCode();
+  const d=dlg('<h2 id="pdt">'+(isEd()?'Signed in as '+esc(ses.name):'View only')+'</h2><p>'+(isEd()?'Your quick edits save for everyone.':'This device also shows gate and lockbox codes. To make edits, sign out, then tap Edit and enter an editor code.')+'</p><p class="acts"><button class="btn" id="pso" type="button">Sign out</button>'+X+'</p>'+(isEd()?'':'<details style="margin-top:12px"><summary>Plan manager setup</summary><form id="psf"><label for="psn">Your first and last name</label><input id="psn" required autocomplete="name" '+FLD+'><label for="pst" style="display:block;margin-top:10px">GitHub key</label><input id="pst" type="password" required autocomplete="off" placeholder="github_pat_…" '+FLD+'><p class="small" id="psm" role="alert"></p><p class="acts"><button class="btn pri">Set up editing</button></p></form></details>'));
   $('pso').onclick=signOut;const f=$('psf');if(f)f.onsubmit=async e=>{e.preventDefault();const m=$('psm'),t=$('pst').value.trim(),name=$('psn').value.trim();m.textContent='Checking…';
     try{const bad=await goodToken(t);if(bad){m.textContent=bad;return}
       const keep=ses;ses={dk:keep.dk,token:t,name,role:'manager'};
@@ -150,7 +164,7 @@ async function people(){
   dlg('<h2 id="pdt">Editors</h2><p>Loading…</p>');let E,rows=[];
   try{E=await editorsFile();const mk=unb64(ses.kek);for(const e of E.j.editors){let o={};try{o=e.id===ses.id?{name:ses.name+' (you)',role:'manager'}:JSON.parse(dec.decode(await open(await aes(mk),unb64(e.meta))))}catch{o={name:'Another manager'}}rows.push({e,o})}}
   catch(x){dlg('<h2 id="pdt">Editors</h2><p>Couldn’t load the list: '+esc(x.message)+'</p><p class="acts">'+X+'</p>');return}
-  const d=dlg('<h2 id="pdt">Editors</h2><p>Editors can save quick edits and finish field checks. Everyone else with the crew passcode can only view.</p>'+
+  const d=dlg('<h2 id="pdt">Editors</h2><p>Editors can save quick edits and finish field checks. Everyone else can only view. Gate and lockbox codes show only to people who are signed in.</p>'+
     rows.map((r,i)=>'<div class="chg" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>'+esc(r.o.name)+'</b>'+(r.e.id===ses.id||!r.e.meta?'':'<button type="button" class="btn sm" data-rm="'+i+'">Remove</button>')+'</div>').join('')+
     '<form id="paf" style="margin-top:12px"><label for="pan">Add an editor (first and last name)</label><input id="pan" required autocomplete="off" '+FLD+'><p class="acts" style="margin-top:8px"><button class="btn pri">Create code</button></p></form>'+
     '<details style="margin-top:12px"><summary>Replace the GitHub key</summary><p class="small">Do this when the key expires, or after removing someone who should lose access for good. Editor codes stay the same.</p><form id="prf"><input type="password" id="prt" aria-label="New GitHub key" required autocomplete="off" placeholder="github_pat_…" '+FLD+'><p class="acts" style="margin-top:8px"><button class="btn">Replace key</button></p></form></details>'+
@@ -159,7 +173,7 @@ async function people(){
   $('pso').onclick=signOut;
   $('paf').onsubmit=e=>{e.preventDefault();run(async()=>{const name=$('pan').value.trim(),code=newCode(),raw=await kek(code,(await file('data/keys.json','json')).salt);
     E.j.editors.push({id:b64(rnd(9)),box:await sealBox(raw,{dk:ses.dk,token:ses.token,name,role:'editor'}),meta:await sealBox(unb64(ses.kek),{name,kek:b64(raw)})});
-    await saveEditors(E.j,E.sha);showCode(name,code,'Send this to '+name+' privately. They enter it in place of the crew passcode. It can’t be shown again. It starts working in a minute or two.',people)})};
+    await saveEditors(E.j,E.sha);showCode(name,code,'On '+name+'’s phone or computer, open Prometheus, tap Edit and enter this code. Each device needs it once. It can’t be shown again, and it starts working in a minute or two.',people)})};
   d.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{if(b.dataset.sure){run(async()=>{const id=rows[+b.dataset.rm].e.id;E.j.editors=E.j.editors.filter(x=>x.id!==id);await saveEditors(E.j,E.sha);people()})}else{b.dataset.sure=1;b.textContent='Tap again to remove'}});
   $('prf').onsubmit=e=>{e.preventDefault();run(async()=>{const t=$('prt').value.trim(),bad=await goodToken(t);if(bad){m.textContent=bad;return}
     const list=[];for(const r of rows){if(r.e.id===ses.id)list.push({...r.e,box:await sealBox(unb64(ses.kek),{dk:ses.dk,token:t,name:ses.name,role:'manager'})});else if(r.o.kek)list.push({...r.e,box:await sealBox(unb64(r.o.kek),{dk:ses.dk,token:t,name:r.o.name,role:'editor'})});else list.push(r.e)}
@@ -171,5 +185,5 @@ const user={id:async()=>{await ready;return ses.name||''},profiles:async ids=>{c
 const downloads={save:async({filename,data})=>{const blob=data instanceof Blob?data:new Blob([data],{type:'application/pdf'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename||'plan.pdf';document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);return{status:'saved'}}};
 const sample=async()=>{throw err('unavailable')};
 window.claude={use:async n=>n==='db'?(await ready,db):n==='user'?user:n==='downloads'?downloads:n==='sample'?sample:null};
-window.PROM={plan:async f=>openText(K,await (await (async()=>{const r=await get3(f);if(!r.ok)throw err('read-failed');return r})()).arrayBuffer()),isEditor:isEd};
+window.PROM={plan:async f=>openText(O,await (await (async()=>{const r=await get3(f);if(!r.ok)throw err('read-failed');return r})()).arrayBuffer()),isEditor:isEd};
 })();

@@ -29,6 +29,41 @@ def wr(rel,k,obj):
     if os.path.exists(p) and J(rd(rel,k,None))==J(obj): return False
     open(p,'wb').write(seal(k,gzip.compress(json.dumps(obj,ensure_ascii=False,separators=(',',':')).encode(),9))); return True
 
+# Codes: anything readable without signing in goes through redact(). store.js has the same rules for edits made on the site.
+HIDE='[code hidden]'; NUM=re.compile(r'[#*]?[0-9](?:[\s\-]?[0-9]){2,}[#*]?')
+SENS=re.compile(r'\b(codes?|combo|combination|passcode|password|pin|key ?pad|lock ?box)\b|\bgates?\W{0,3}[0-9]{3}',re.I)
+SKIP={'date','id','who','updatedAt','updatedBy','moves','walls','created','by','plan','status','scope'}
+PAGE=re.compile(r'((?:gates?|lock ?box|access|door|entry|key ?pad|alarm|panel|elevator|knox)\b[^.<>]{0,30}\b(?:codes?|combo|combination|passcode|pin)\b(?:\W{0,4}is)?\W{0,6})([#*]?[0-9](?:[\s\-]?[0-9]){2,}[#*]?)',re.I)
+notag=lambda t:re.sub(r'<[^>]*>','',t)
+mask=lambda t:''.join(x if i%2 else NUM.sub(HIDE,x) for i,x in enumerate(re.split(r'(<[^>]*>)',t)))
+def redact(o):
+    if isinstance(o,str): return mask(o) if SENS.search(notag(o)) else o
+    if isinstance(o,list): return [redact(x) for x in o]
+    if not isinstance(o,dict): return o
+    own=[k for k in o if k not in SKIP]
+    hit=SENS.search(' '.join(notag(o[k]) if isinstance(o[k],str) else '' for k in own))
+    return {k:v if k in SKIP else (mask(v) if hit else v) if isinstance(v,str) else redact(v) for k,v in o.items()}
+def redact_live(l): return {**l,'field':{i:redact(f) for i,f in l['field'].items()},'changes':{i:redact(f) for i,f in l['changes'].items()}}
+def redact_plan(p): return {**p,**{k:redact(p[k]) for k in ('name','occupancy','quick') if k in p}}
+def opened(k,s): return json.loads(gzip.decompress(unseal(k,base64.b64decode(s))))
+def rd_live(dk):
+    p=REPO+'/data/live.json'
+    if os.path.exists(p): return opened(dk,json.load(open(p))['full'])
+    return rd('data/live.bin',dk,{'field':{},'changes':{},'status':{}})
+def wr_live(dk,ok,obj):
+    p=REPO+'/data/live.json'; pub=redact_live(obj); z=lambda o:gzip.compress(json.dumps(o,ensure_ascii=False,separators=(',',':')).encode(),9)
+    if os.path.exists(p):
+        c=json.load(open(p))
+        if J(opened(dk,c['full']))==J(obj) and J(opened(ok,c['pub']))==J(pub): return
+    json.dump({'v':1,'full':b64(seal(dk,z(obj))),'pub':b64(seal(ok,z(pub)))},open(p,'w'))
+def open_key():
+    """the key every visitor gets, published in data/keys.json"""
+    k=json.load(open(KEYF))
+    if 'open' not in k: k['open']=b64(secrets.token_bytes(32)); json.dump(k,open(KEYF,'w'))
+    p=REPO+'/data/keys.json'; j=json.load(open(p))
+    if j.get('open')!=k['open']: j['open']=k['open']; json.dump(j,open(p,'w'),indent=1)
+    return base64.b64decode(k['open'])
+
 MISSING=object()
 def keyed(a):
     m,n={},{}
@@ -80,18 +115,21 @@ def run(o):
     dk=base64.b64decode(json.load(open(KEYF))['dk']); rep={}
     if o.push:
         git('fetch','-q','origin','main'); git('checkout','-q','-B','main','origin/main'); git('reset','-q','--hard','origin/main')
+    ok=open_key()
     P,F,C,E=(docs(f) for f in (o.plans,o.field,o.changes,o.existing))
-    old=rd('data/plans.bin',dk,{'plans':{},'files':{}}); live=rd('data/live.bin',dk,{'field':{},'changes':{},'status':{}}); base=rd('data/base.bin',dk,{'field':{},'changes':{},'status':{}})
+    old=rd('data/plans.bin',dk,{'plans':{},'files':{}}); live=rd_live(dk); base=rd('data/base.bin',dk,{'field':{},'changes':{},'status':{}})
     # ---- plans
-    plans,files,miss={}, {}, []; exist={}
+    plans,files,miss,codes={}, {}, [], []; exist={}
     for i,(p,_) in sorted(P.items()):
         if p.get('status') not in SHOW: continue
         src=f"{APP}/{p.get('file') or ''}"
         if not p.get('file') or not os.path.isfile(src): miss.append(i); continue
-        html=open(src,'rb').read(); sha=hashlib.sha256(html).hexdigest(); rel='p/'+hmac.new(dk,i.encode(),'sha256').hexdigest()[:20]+'.bin'
+        html,nc=PAGE.subn(lambda m:m[1]+HIDE,open(src,encoding='utf-8').read()); html=html.encode()
+        if nc: codes.append(i)
+        sha=hashlib.sha256(html).hexdigest(); rel='p/'+hmac.new(dk,i.encode(),'sha256').hexdigest()[:20]+'.bin'
         files[rel]=sha
-        if old['files'].get(rel)!=sha or not os.path.exists(f'{REPO}/{rel}'):
-            os.makedirs(REPO+'/p',exist_ok=True); open(f'{REPO}/{rel}','wb').write(seal(dk,gzip.compress(html,9)))
+        if old.get('v')!=2 or old['files'].get(rel)!=sha or not os.path.exists(f'{REPO}/{rel}'):
+            os.makedirs(REPO+'/p',exist_ok=True); open(f'{REPO}/{rel}','wb').write(seal(ok,gzip.compress(html,9)))
         q={k:p[k] for k in ('address','city','name','occupancy','parcel','parcels','lat','lon','completedAt','fieldCheckedAt','fieldCheckedByName','draftAt','updatedAt','quick','dissem') if p.get(k) is not None}
         q.update(status=SHOW[p['status']],file=f'{rel}?v={sha[:10]}')
         if p.get('updatedBy') in NAMES: q['updatedBy']=NAMES[p['updatedBy']]
@@ -136,7 +174,11 @@ def run(o):
         d={'plan':c['plan'],'text':str(c.get('text',''))[:4000],'scope':'plan','status':'open','created':c.get('created'),'from':'Prometheus: '+str(c.get('by',''))}
         writes.append(('set',f'changes/{i}',d,None))
         if c['plan'] in plans: nc[i]=c
-    wr('data/plans.bin',dk,{'plans':plans,'files':files,'existing':exist}); wr('data/live.bin',dk,{'field':nf,'changes':nc,'status':ns}); wr('data/base.bin',dk,nb)
+    wr('data/plans.bin',dk,{'v':2,'plans':plans,'files':files,'existing':exist}); wr('data/pub.bin',ok,{'plans':{i:redact_plan(p) for i,p in plans.items()},'existing':exist})
+    if os.path.exists(REPO+'/data/live.bin'):
+        if os.path.exists(REPO+'/data/live.json'): rep['stray_live_bin']='an old copy of the page saved edits to data/live.bin: merge them by hand, then delete it'
+        else: os.remove(REPO+'/data/live.bin')
+    wr_live(dk,ok,{'field':nf,'changes':nc,'status':ns}); wr('data/base.bin',dk,nb)
     # ---- app shell
     for f in STATIC:
         if os.path.exists(f'{APP}/{f}'): shutil.copyfile(f'{APP}/{f}',f'{REPO}/{f}')
@@ -149,7 +191,7 @@ def run(o):
         fp=f'{W}/{n}.json'; json.dump(d,open(fp,'w'),ensure_ascii=False); wl.append({'op':op,'path':path,'file_path':fp,**({'ifVersion':ver} if ver else {})})
     json.dump(wl,open(W+'/writes.json','w'))
     git('add','-A'); ch=git('diff','--cached','--name-only').stdout.split()
-    rep.update(plans=len(plans),added=sorted(set(plans)-set(old['plans'])),removed=sorted(set(old['plans'])-set(plans)),missing_page=miss,files_changed=len(ch),app_writes=len(wl))
+    rep.update(plans=len(plans),added=sorted(set(plans)-set(old['plans'])),removed=sorted(set(old['plans'])-set(plans)),missing_page=miss,codes_masked_in_pages=codes,files_changed=len(ch),app_writes=len(wl))
     if o.push and ch:
         git('-c','user.name=Claude','-c','user.email=noreply@anthropic.com','commit','-q','-m','Sync plans')
         p=git('push','-q','origin','HEAD:main',check=False)
