@@ -128,7 +128,7 @@ header.top .hsub{font-size:13px;font-weight:600;opacity:.85;letter-spacing:.02em
 <script>try{const t=localStorage.getItem('d6theme');if(t)document.documentElement.dataset.theme=t}catch{}</script>
 </head>
 <body>
-<script src="store.js?v=184181814c"></script>
+<script src="store.js?v=184181814c"></script><script src="view3d.js?v=1318894a20"></script>
 <header class="top">
   <div class="row">
     <div><h1>District 6 Pre-plans</h1><div class="hsub">The Promethean Gift</div></div>
@@ -880,17 +880,18 @@ function applyQuick(html,q,done){
 }
 async function getHtml(p){
   if(!p.file)return null;
-  if(!S.planHtml[p.file]){try{S.planHtml[p.file]=await PROM.plan(p.file)}catch{toast('The plan could not be loaded. Check your connection.');return null}}
+  if(!S.planHtml[p.file]){try{S.planHtml[p.file]=(await PROM.plan(p.file)).replace('goTo(0,0,0,R*1.3)','goTo(0,0,0,R*1.3*(window.__v3f||1))')}catch{toast('The plan could not be loaded. Check your connection.');return null}}
   return S.planHtml[p.file]||null;
 }
-let shown='';
+let shown='',shown0='';
 async function renderPlan(){
   const id=location.hash.slice(6);const p=S.plans.find(x=>x.id===id);const m=$('#main');
   if(!p){m.innerHTML=S.loaded?'<p>That plan isn’t in the library.</p>':'<p class="mut">Loading plan…</p>';return}
   const sq={...(p.quick||{})};delete sq.units;delete sq.moves;delete sq.walls;const sp={...p,quick:sq};delete sp.updatedAt;delete sp.updatedBy;
   const sig=JSON.stringify([sp,S.admin,S.qe,S.te,S.changes.filter(c=>c.plan===id),repOld(p)]);
   if(shown===sig&&m.querySelector('.phead')){const fr=$('#fr'),uj=JSON.stringify([(p.quick||{}).units||[],(p.quick||{}).walls||[],(p.quick||{}).moves||[]]);if(fr&&fr._u!==uj){fr._u=uj;try{drawUnits(fr.contentDocument,(p.quick||{}).units);drawWalls(fr.contentDocument,(p.quick||{}).walls);drawMoves(fr.contentDocument,(p.quick||{}).moves)}catch{}if(S.qe&&S.qu)armPlace(fr,p.id);if(S.qe&&S.planHtml[p.file])renderQE(p,S.planHtml[p.file])}return}
-  shown=sig;
+  {const f0=$('#fr');if(f0&&f0._v3on&&f0._v3on()&&shown0===id){f0._v3later=1;return}}   // someone else's edit arrived: redraw after 3D closes
+  shown=sig;shown0=id;
   const html=await getHtml(p);
   if(location.hash.slice(6)!==id)return;
   const pc=S.changes.filter(c=>c.plan===id&&c.status!=='done');
@@ -922,9 +923,9 @@ async function renderPlan(){
   if(html){
     const fr=$('#fr');
     fr._u=JSON.stringify([(p.quick||{}).units||[],(p.quick||{}).walls||[],(p.quick||{}).moves||[]]);
-    fr.onload=()=>{try{const d=fr.contentDocument;themeFrame(d);if(S.open3d===id&&Date.now()-S.o3dT<20000){setTimeout(()=>{const b=d.querySelector('.b3d');if(b)b.dispatchEvent(new MouseEvent('click',{bubbles:true}))},300)}if(((p.quick||{}).units||[]).length)drawUnits(d,p.quick.units);if(S.qe&&S.qu)armPlace(fr,id);else qzArm(fr,id);if(S.te===id)armEdit(fr,p,html);jumpBar(fr);armPinch(fr);const fit=()=>{if(!fr.classList.contains('full'))fr.style.height=(d.documentElement.scrollHeight+4)+'px'};fit();new ResizeObserver(fit).observe(d.body)}catch{fr.style.height='85vh'}};
+    fr.onload=()=>{try{const d=fr.contentDocument;themeFrame(d);if(S.open3d===id&&Date.now()-S.o3dT<20000){setTimeout(()=>{const b=d.querySelector('.b3d');if(b)b.dispatchEvent(new MouseEvent('click',{bubbles:true}))},300)}if(((p.quick||{}).units||[]).length)drawUnits(d,p.quick.units);if(S.qe&&S.qu)armPlace(fr,id);else qzArm(fr,id);if(S.te===id)armEdit(fr,p,html);jumpBar(fr);armPinch(fr);arm3d(fr,id,{S,qzOpen,placeable,view,render:renderPlan});const fit=()=>{if(!fr.classList.contains('full'))fr.style.height=(d.documentElement.scrollHeight+4)+'px'};fit();new ResizeObserver(fit).observe(d.body)}catch{fr.style.height='85vh'}};
     fr.srcdoc=applyQuick(html,p.quick,p.status==='complete');
-    {const pz=()=>{try{return fr.contentWindow.__pz}catch{return null}};const lab=()=>{const z=pz();$('#pzr').textContent=Math.round((z?z.get():1)*100)+'%'};
+    {const pz=()=>{try{return fr.contentWindow.__pz}catch{return null}};const lab=()=>{const z=pz(),e=$('#pzr');if(e)e.textContent=Math.round((z?z.get():1)*100)+'%'};
       on('#pzo',()=>{const z=pz();if(z){z.set(z.get()/1.25);lab()}});on('#pzi',()=>{const z=pz();if(z){z.set(z.get()*1.25);lab()}});on('#pzr',()=>{const z=pz();if(z){z.set(1);lab()}});
       fr.addEventListener('load',()=>{try{fr.contentWindow.addEventListener('touchend',lab);fr.contentWindow.addEventListener('wheel',()=>setTimeout(lab,0))}catch{}})}
     if(S.qe)renderQE(p,html);
@@ -1551,8 +1552,8 @@ function jumpBar(fr){const bar=$('#jbar');if(!bar)return;let d;try{d=fr.contentD
 render();
 }
 
-function frFull(f,on){if(on&&!f.classList.contains('full'))window.__keepY=scrollY;f.classList.toggle('full',on);document.documentElement.style.overflow=on?'hidden':'';if(!on&&window.__keepY!=null){const y=window.__keepY;window.__keepY=null;scrollTo(0,y);requestAnimationFrame(()=>scrollTo(0,y));setTimeout(()=>scrollTo(0,y),120)}}
-window.addEventListener('message',e=>{const f=document.getElementById('fr');if(!f||e.source!==f.contentWindow||!e.data||typeof e.data.prefire3d!=='boolean')return;frFull(f,e.data.prefire3d)});
+function frFull(f,on){if(on&&!f.classList.contains('full'))window.__keepY=scrollY;f.classList.toggle('full',on);fullZoom(f,on);document.documentElement.style.overflow=on?'hidden':'';if(!on&&window.__keepY!=null){const y=window.__keepY;window.__keepY=null;scrollTo(0,y);requestAnimationFrame(()=>scrollTo(0,y));setTimeout(()=>scrollTo(0,y),120)}}
+window.addEventListener('message',e=>{const f=document.getElementById('fr');if(!f||e.source!==f.contentWindow||!e.data||typeof e.data.prefire3d!=='boolean')return;frFull(f,e.data.prefire3d);if(!e.data.prefire3d&&f._v3exit)f._v3exit()});
 
 </script>
 </body>

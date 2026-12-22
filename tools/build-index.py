@@ -125,5 +125,15 @@ function meTap(){
     e=>{if(ME&&e.code!==1)return;meStop();drawMe();toast(e.code===1?'Location is blocked. Allow it for this site in your browser settings.':'Your location could not be found. Try again outside.')},
     {enableHighAccuracy:true,maximumAge:5000,timeout:20000});drawMe()}""")
 rep("$('#zf').onclick=()=>{fit();setVB()};","$('#zf').onclick=()=>{fit();setVB()};$('#zme').onclick=meTap;drawMe();")
+rep("const z=pz();$('#pzr').textContent=","const z=pz(),e=$('#pzr');if(e)e.textContent=")
+# 3D on phones (Brady 12-22): view3d.js opens it cleanly from an opened or zoomed map
+v3=hashlib.sha256(open(os.path.join(here,'..','view3d.js'),'rb').read()).hexdigest()[:10]
+rep(f'<script src="store.js?v={ver}"></script>',f'<script src="store.js?v={ver}"></script><script src="view3d.js?v={v3}"></script>')
+rep("jumpBar(fr);armPinch(fr);","jumpBar(fr);armPinch(fr);arm3d(fr,id,{S,qzOpen,placeable,view,render:renderPlan});")
+rep("  shown=sig;\n","  {const f0=$('#fr');if(f0&&f0._v3on&&f0._v3on()&&shown0===id){f0._v3later=1;return}}   // someone else's edit arrived: redraw after 3D closes\n  shown=sig;shown0=id;\n")
+rep("let shown='';","let shown='',shown0='';")
+rep("f.classList.toggle('full',on);","f.classList.toggle('full',on);fullZoom(f,on);")
+rep("return;frFull(f,e.data.prefire3d)});","return;frFull(f,e.data.prefire3d);if(!e.data.prefire3d&&f._v3exit)f._v3exit()});")
+rep("S.planHtml[p.file]=await PROM.plan(p.file)}","S.planHtml[p.file]=(await PROM.plan(p.file)).replace('goTo(0,0,0,R*1.3)','goTo(0,0,0,R*1.3*(window.__v3f||1))')}")
 open(sys.argv[2],'w').write(s)
 print('index ok',len(s))
