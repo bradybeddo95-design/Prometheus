@@ -34,7 +34,9 @@ let ses=get(SES),K=null,plansDoc=null,live={field:{},changes:{},status:{}},loade
 let pending=get(PEND)||[];
 const listeners=[];
 const isEd=()=>!!(ses&&ses.token),isMgr=()=>isEd()&&ses.role==='manager';
-async function file(path,type){const r=await fetch(path+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw err('read-failed',path+' answered '+r.status);return type==='json'?r.json():r.arrayBuffer()}
+/* GitHub's website now and then fails one request: try up to 3 times */
+async function get3(url,opt){let r,e;for(let i=0;i<3;i++){if(i)await new Promise(f=>setTimeout(f,600*i));try{r=await fetch(url,opt);e=null;if(r.ok)return r}catch(x){e=x}}if(e)throw e;return r}
+async function file(path,type){const r=await get3(path+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw err('read-failed',path+' answered '+r.status);return type==='json'?r.json():r.arrayBuffer()}
 async function api(path,opt={}){return fetch(API+path,{...opt,cache:'no-store',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+ses.token,...(opt.body?{'Content-Type':'application/json'}:{})}})}
 async function apiFile(path){const r=await api('/contents/'+path+'?ref='+GH.branch+'&t='+Date.now());if(r.status===404)return{sha:undefined,bytes:null};if(!r.ok)throw err(r.status===401?'bad-key':'read-failed','GitHub answered '+r.status);
   const j=await r.json();if(j.encoding==='base64'&&j.content)return{sha:j.sha,bytes:unb64(j.content)};
@@ -169,5 +171,5 @@ const user={id:async()=>{await ready;return ses.name||''},profiles:async ids=>{c
 const downloads={save:async({filename,data})=>{const blob=data instanceof Blob?data:new Blob([data],{type:'application/pdf'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename||'plan.pdf';document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);return{status:'saved'}}};
 const sample=async()=>{throw err('unavailable')};
 window.claude={use:async n=>n==='db'?(await ready,db):n==='user'?user:n==='downloads'?downloads:n==='sample'?sample:null};
-window.PROM={plan:async f=>openText(K,await (await (async()=>{const r=await fetch(f);if(!r.ok)throw err('read-failed');return r})()).arrayBuffer()),isEditor:isEd};
+window.PROM={plan:async f=>openText(K,await (await (async()=>{const r=await get3(f);if(!r.ok)throw err('read-failed');return r})()).arrayBuffer()),isEditor:isEd};
 })();
