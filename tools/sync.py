@@ -43,7 +43,7 @@ def redact(o):
     own=[k for k in o if k not in SKIP]
     hit=SENS.search(' '.join(notag(o[k]) if isinstance(o[k],str) else '' for k in own))
     return {k:v if k in SKIP else (mask(v) if hit else v) if isinstance(v,str) else redact(v) for k,v in o.items()}
-def redact_live(l): return {**l,'field':{i:redact(f) for i,f in l['field'].items()},'changes':{i:redact(f) for i,f in l['changes'].items()}}
+def redact_live(l): return {**l,'field':{i:redact(f) for i,f in l['field'].items()},'changes':{i:redact(f) for i,f in l['changes'].items() if f.get('src')!='crew'}}
 def redact_plan(p): return {**p,**{k:redact(p[k]) for k in ('name','occupancy','quick') if k in p}}
 def opened(k,s): return json.loads(gzip.decompress(unseal(k,base64.b64decode(s))))
 def rd_live(dk):
@@ -167,10 +167,14 @@ def run(o):
         ns[i]=s; writes.append(('update',f'plans/{i}',{k:v for k,v in s.items() if k!='updatedBy'},P[i][1]))
     nb['status']={i:q['status'] for i,q in plans.items()}
     nc={}
-    for i,(c,_) in C.items():
-        if c.get('plan') in plans and c.get('status')!='done': nc[i]={k:c[k] for k in ('plan','text','scope','status','created') if k in c}; nb['changes'][i]=1
+    for i,(c,ver) in C.items():
+        s=live['changes'].get(i) or {}
+        if s.get('status')=='done' and c.get('status')!='done':      # the manager marked it done on the site
+            writes.append(('update',f'changes/{i}',{'status':'done','doneAt':s.get('doneAt'),'doneNote':'Marked done in Prometheus'},ver)); nb['changes'][i]=1; nc[i]=s; continue
+        if c.get('plan') in plans and c.get('status')!='done': nc[i]={k:c[k] for k in ('plan','text','scope','status','created') if k in c}; nc[i].update({k:s[k] for k in ('src','by') if k in s}); nb['changes'][i]=1
     for i,c in live['changes'].items():
-        if i in C or i in base['changes'] or c.get('plan') not in P: continue
+        if i in C or i in base['changes'] or c.get('plan') not in P or c.get('status')=='done': continue
+        if c.get('status')=='new': nc[i]=c; continue      # sent in without a code: stays on the site until the manager approves it
         d={'plan':c['plan'],'text':str(c.get('text',''))[:4000],'scope':'plan','status':'open','created':c.get('created'),'from':'Prometheus: '+str(c.get('by',''))}
         writes.append(('set',f'changes/{i}',d,None))
         if c['plan'] in plans: nc[i]=c

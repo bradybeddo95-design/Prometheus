@@ -128,7 +128,7 @@ header.top .hsub{font-size:13px;font-weight:600;opacity:.85;letter-spacing:.02em
 <script>try{const t=localStorage.getItem('d6theme');if(t)document.documentElement.dataset.theme=t}catch{}</script>
 </head>
 <body>
-<script src="store.js?v=184181814c"></script><script src="view3d.js?v=1318894a20"></script>
+<script src="store.js?v=4134eb90d9"></script><script src="view3d.js?v=1318894a20"></script>
 <header class="top">
   <div class="row">
     <div><h1>District 6 Pre-plans</h1><div class="hsub">The Promethean Gift</div></div>
@@ -1034,12 +1034,13 @@ function paginate(f){
   d.body.style.position='relative';run();setTimeout(run,700);
 }
 function askChange(p){
-  const d=$('#dlg'),a=[p.address,p.city].filter(Boolean).join(', '),phone=!!navigator.share;let nm='';try{nm=localStorage.getItem('d6reqname')||''}catch{}
+  const d=$('#dlg'),a=[p.address,p.city].filter(Boolean).join(', '),box=PROM.canAsk(),phone=!!navigator.share;let nm='';try{nm=localStorage.getItem('d6reqname')||''}catch{}
   const F='style="width:100%;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;box-sizing:border-box"';
-  d.innerHTML=`<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="ct"><div class="card"><h2 id="ct">Request a change</h2><p class="small">${esc(a)}</p><form id="cf"><label for="cx">What should change?</label><textarea id="cx" required></textarea><label for="cn" style="display:block;margin-top:10px">Your name</label><input id="cn" required autocomplete="name" ${F}>
-  <p class="small mut" style="margin-top:10px">${phone?'Next, pick Messages or Mail and send it to the plan manager.':'This copies the request. Paste it into a text or email to the plan manager.'}</p><p class="acts" style="margin-top:12px"><button class="btn pri">${phone?'Send request':'Copy request'}</button><button type="button" class="btn" id="ccx">Cancel</button></p></form></div></div>`;
+  d.innerHTML=`<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="ct"><div class="card"><h2 id="ct">Request a change</h2><p class="small">${esc(a)}</p><form id="cf"><label for="cx">What should change?</label><textarea id="cx" required maxlength="2000"></textarea><label for="cn" style="display:block;margin-top:10px">Your name</label><input id="cn" required maxlength="80" autocomplete="name" ${F}>
+  <p class="small mut" style="margin-top:10px">${box?'This goes to the plan manager.':phone?'Next, pick Messages or Mail and send it to the plan manager.':'This copies the request. Paste it into a text or email to the plan manager.'}</p><p class="acts" style="margin-top:12px"><button class="btn pri">${box||phone?'Send request':'Copy request'}</button><button type="button" class="btn" id="ccx">Cancel</button></p></form></div></div>`;
   $('#cn').value=nm;$('#cx').focus();const close=()=>{d.innerHTML=''};$('#ccx').onclick=close;
   $('#cf').onsubmit=async e=>{e.preventDefault();const n=$('#cn').value.trim(),t='Change request: '+a+'\n'+$('#cx').value.trim()+'\nFrom: '+n+'\n'+APP_URL+'#plan-'+p.id;try{localStorage.setItem('d6reqname',n)}catch{}
+    if(box){const b=d.querySelector('.btn.pri');b.disabled=true;b.textContent='Sending\u2026';try{await PROM.ask({plan:p.id,text:$('#cx').value.trim(),name:n});close();toast('Sent to the plan manager')}catch{b.disabled=false;b.textContent='Send request';toast('Not sent. Check your connection and try again.')}return}
     if(phone){try{await navigator.share({text:t});close()}catch(x){if(x.name!=='AbortError')toast('Could not open sharing. Try again.')}return}
     try{await navigator.clipboard.writeText(t);close();toast('Copied. Paste it into a text or email to the plan manager.')}catch{toast('Could not copy. Select the text and copy it yourself.')}}}
 function openChange(p){

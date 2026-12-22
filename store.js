@@ -64,7 +64,7 @@ function redact(o){
   const own=Object.keys(o).filter(k=>!SKIP.has(k)),hit=SENS.test(own.map(k=>typeof o[k]==='string'||typeof o[k]==='number'&&k==='t'?String(o[k]).replace(/<[^>]*>/g,''):'').join(' ')),r={...o};
   for(const k of own)r[k]=typeof o[k]==='string'?(hit?mask(o[k]):o[k]):redact(o[k]);
   return r}
-const redactLive=l=>({...l,field:Object.fromEntries(Object.entries(l.field||{}).map(([i,f])=>[i,redact(f)])),changes:Object.fromEntries(Object.entries(l.changes||{}).map(([i,f])=>[i,redact(f)]))});
+const redactLive=l=>({...l,field:Object.fromEntries(Object.entries(l.field||{}).map(([i,f])=>[i,redact(f)])),changes:Object.fromEntries(Object.entries(l.changes||{}).filter(([,f])=>f.src!=='crew').map(([i,f])=>[i,redact(f)]))});
 const LIVE='data/live.json';
 async function readLive(bytes){const c=JSON.parse(dec.decode(bytes));return JSON.parse(await openText(K||O,unb64(K?c.full:c.pub)))}
 async function packLive(l){return enc.encode(JSON.stringify({v:1,full:b64(await sealText(K,JSON.stringify(l))),pub:b64(await sealText(O,JSON.stringify(redactLive(l))))}))}
@@ -74,12 +74,28 @@ function cols(){const l=apply(clone(live),pending),out={plans:{},field:l.field||
   return out}
 function snap(name){const c=cols()[name]||{};const docs=Object.keys(c).map(id=>({id,exists:true,data:()=>clone(c[id])}));return{docs,empty:!docs.length,size:docs.length,metadata:{fromCache:!loaded},forEach:f=>docs.forEach(f)}}
 let last={};
-function notify(){for(const l of listeners){try{const s=snap(l.name),j=JSON.stringify(s.docs.map(d=>[d.id,d.data()]));if(l.j===j)continue;l.j=j;l.cb(s)}catch(e){console.warn(e)}}}
+function notify(){for(const l of listeners){try{const s=snap(l.name),j=JSON.stringify(s.docs.map(d=>[d.id,d.data()]));if(l.j===j)continue;l.j=j;l.cb(s)}catch(e){console.warn(e)}}badge()}
 async function load(){
   plansDoc=JSON.parse(await openText(K||O,await file(K?'data/plans.bin':'data/pub.bin')));
   let lb=null;if(isEd()){try{lb=(await apiFile(LIVE)).bytes}catch(e){if(e.code==='bad-key')note('Your editor access stopped working. Ask the plan manager for a new code.');}}
   if(!lb)lb=await file(LIVE);
   live=await readLive(lb);loaded=true;notify()}
+
+/* change requests from people without a code (Brady 12-22): they go to a small mailbox script in the manager's Google account
+   (tools/mailbox.gs). data/inbox.json holds its address and, sealed, the key that reads it. The manager's page picks them up,
+   and nothing goes further until the manager approves it. Visitors never see them. */
+let inbox=null;
+async function loadInbox(){if(!inbox){try{const r=await fetch('data/inbox.json?t='+Date.now(),{cache:'no-store'});inbox=r.ok?await r.json():{}}catch{return{}}}return inbox}
+async function mail(o){const r=await fetch(inbox.url,{method:'POST',body:JSON.stringify(o)});const j=await r.json();if(!j.ok)throw err('mailbox',j.error||'The mailbox didn’t answer');return j}   // plain text body: no preflight
+async function ask(d){await loadInbox();const id='r'+Date.now().toString(36)+Array.from(rnd(5),v=>(v%36).toString(36)).join('');await mail({action:'add',id,plan:d.plan,text:d.text,name:d.name})}
+async function collect(){if(!isMgr())return;const x=await loadInbox();if(!x.url||!x.key)return;
+  const key=await openText(K,unb64(x.key)),list=(await mail({action:'list',key})).requests||[];if(!list.length)return;
+  const have=cols().changes,ids=[];
+  for(const q of list){if(!/^r[a-z0-9]{8,24}$/.test(q.id))continue;ids.push(q.id);if(have[q.id])continue;
+    pending.push({c:'changes',id:q.id,op:'set',d:{plan:String(q.plan).slice(0,80),text:String(q.text).slice(0,2000),by:String(q.name).slice(0,80),created:String(q.at).slice(0,30),src:'crew',status:'new',scope:'plan'}})}
+  put(PEND,pending.length?pending:null);notify();await flush();if(ids.length)await mail({action:'taken',key,ids})}
+const openAsks=()=>Object.entries(cols().changes).filter(([,c])=>c.status!=='done').sort((a,b)=>String(a[1].created).localeCompare(String(b[1].created)));
+function badge(){const b=$('pacc');if(!b||!isMgr())return;const n=openAsks().filter(([,c])=>c.status==='new').length;b.textContent='Manager'+(n?' ('+n+')':'');b.setAttribute('aria-label','Manager'+(n?', '+n+' new change request'+(n>1?'s':''):''))}
 
 /* saving: read the newest shared file, replay this device's edits on it, write it back; retry if someone else saved first */
 let chain=Promise.resolve();
@@ -128,8 +144,8 @@ function signOut(){put(SES,null);put(PEND,null);location.reload()}
     if(ses&&ses.name)try{localStorage.setItem('d6fullname',ses.name)}catch{}
     if(pending.length)flush().catch(()=>{})}
   document.documentElement.classList.toggle('editor',isEd());
-  unlocked();note('');button();
-  setInterval(()=>{if(document.visibilityState==='visible'&&!pending.length)load().catch(()=>{})},isEd()?60000:120000);
+  unlocked();note('');button();badge();loadInbox();collect().catch(()=>{});
+  setInterval(()=>{if(document.visibilityState==='visible'&&!pending.length)load().then(collect).catch(()=>{})},isEd()?60000:120000);
   addEventListener('online',()=>{if(pending.length)flush().then(()=>note(''),()=>{})})
 })();
 
@@ -164,13 +180,19 @@ async function people(){
   dlg('<h2 id="pdt">Editors</h2><p>Loading…</p>');let E,rows=[];
   try{E=await editorsFile();const mk=unb64(ses.kek);for(const e of E.j.editors){let o={};try{o=e.id===ses.id?{name:ses.name+' (you)',role:'manager'}:JSON.parse(dec.decode(await open(await aes(mk),unb64(e.meta))))}catch{o={name:'Another manager'}}rows.push({e,o})}}
   catch(x){dlg('<h2 id="pdt">Editors</h2><p>Couldn’t load the list: '+esc(x.message)+'</p><p class="acts">'+X+'</p>');return}
-  const d=dlg('<h2 id="pdt">Editors</h2><p>Editors can save quick edits and finish field checks. Everyone else can only view. Gate and lockbox codes show only to people who are signed in.</p>'+
+  const asks=openAsks(),day=t=>{const x=new Date(t);return isNaN(x)?'':x.toLocaleDateString([],{month:'short',day:'numeric'})};
+  const reqs='<h2 id="pdt">Change requests</h2>'+(asks.length?asks.map(([id,c])=>{const p=((plansDoc||{}).plans||{})[c.plan]||{},nw=c.status==='new';
+    return '<div class="chg" style="margin-bottom:10px"><p style="margin:0"><a href="#plan-'+esc(c.plan)+'" data-go><b>'+esc(p.address||c.plan)+'</b></a></p><p style="margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere">'+esc(c.text)+'</p><p class="small mut" style="margin:0">'+esc([c.by,day(c.created)].filter(Boolean).join(' · '))+(nw?'':' · goes to the Claude app at the next update')+'</p><p class="acts" style="margin:8px 0 0">'+(nw?'<button type="button" class="btn sm pri" data-ok="'+esc(id)+'">Approve</button><button type="button" class="btn sm" data-no="'+esc(id)+'">Dismiss</button>':'<button type="button" class="btn sm" data-no="'+esc(id)+'">Mark done</button>')+'</p></div>'}).join(''):'<p>No open requests.</p>')+(inbox&&inbox.url?'':'<p class="small mut">Requests from people without a code will show here once the mailbox is set up.</p>');
+  const d=dlg(reqs+'<h2 style="margin-top:20px">Editors</h2><p>Editors can save quick edits and finish field checks. Everyone else can only view. Gate and lockbox codes show only to people who are signed in.</p>'+
     rows.map((r,i)=>'<div class="chg" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>'+esc(r.o.name)+'</b>'+(r.e.id===ses.id||!r.e.meta?'':'<button type="button" class="btn sm" data-rm="'+i+'">Remove</button>')+'</div>').join('')+
     '<form id="paf" style="margin-top:12px"><label for="pan">Add an editor (first and last name)</label><input id="pan" required autocomplete="off" '+FLD+'><p class="acts" style="margin-top:8px"><button class="btn pri">Create code</button></p></form>'+
     '<details style="margin-top:12px"><summary>Replace the GitHub key</summary><p class="small">Do this when the key expires, or after removing someone who should lose access for good. Editor codes stay the same.</p><form id="prf"><input type="password" id="prt" aria-label="New GitHub key" required autocomplete="off" placeholder="github_pat_…" '+FLD+'><p class="acts" style="margin-top:8px"><button class="btn">Replace key</button></p></form></details>'+
     '<p class="small" id="pem" role="alert"></p><p class="acts"><button class="btn" id="pso" type="button">Sign out</button>'+X+'</p>');
   const m=$('pem'),run=async f=>{m.textContent='Saving…';try{await f()}catch(x){m.textContent='Not saved: '+(x.message||x.code)}};
   $('pso').onclick=signOut;
+  d.querySelectorAll('[data-go]').forEach(a=>a.addEventListener('click',()=>{d.innerHTML=''}));
+  const setAsk=(id,status)=>run(async()=>{const c=cols().changes[id];await write('changes',id,'set',{...c,status,...(status==='done'?{doneAt:new Date().toISOString()}:{})});people()});
+  d.querySelectorAll('[data-ok]').forEach(b=>b.onclick=()=>setAsk(b.dataset.ok,'open'));d.querySelectorAll('[data-no]').forEach(b=>b.onclick=()=>setAsk(b.dataset.no,'done'));
   $('paf').onsubmit=e=>{e.preventDefault();run(async()=>{const name=$('pan').value.trim(),code=newCode(),raw=await kek(code,(await file('data/keys.json','json')).salt);
     E.j.editors.push({id:b64(rnd(9)),box:await sealBox(raw,{dk:ses.dk,token:ses.token,name,role:'editor'}),meta:await sealBox(unb64(ses.kek),{name,kek:b64(raw)})});
     await saveEditors(E.j,E.sha);showCode(name,code,'On '+name+'’s phone or computer, open Prometheus, tap Edit and enter this code. Each device needs it once. It can’t be shown again, and it starts working in a minute or two.',people)})};
@@ -185,5 +207,5 @@ const user={id:async()=>{await ready;return ses.name||''},profiles:async ids=>{c
 const downloads={save:async({filename,data})=>{const blob=data instanceof Blob?data:new Blob([data],{type:'application/pdf'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename||'plan.pdf';document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);return{status:'saved'}}};
 const sample=async()=>{throw err('unavailable')};
 window.claude={use:async n=>n==='db'?(await ready,db):n==='user'?user:n==='downloads'?downloads:n==='sample'?sample:null};
-window.PROM={plan:async f=>openText(O,await (await (async()=>{const r=await get3(f);if(!r.ok)throw err('read-failed');return r})()).arrayBuffer()),isEditor:isEd};
+window.PROM={plan:async f=>openText(O,await (await (async()=>{const r=await get3(f);if(!r.ok)throw err('read-failed');return r})()).arrayBuffer()),isEditor:isEd,canAsk:()=>!!(inbox&&inbox.url),ask};
 })();
