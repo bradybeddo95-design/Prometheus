@@ -445,8 +445,8 @@ const SVGNS='http://www.w3.org/2000/svg';
 const mapSvg=d=>d.querySelector('.fig svg')||d.querySelector('svg');
 const placeable=d=>[...d.querySelectorAll('svg[viewBox]')].filter(v=>!v.classList.contains('narrow')&&!(v.parentElement&&v.parentElement.closest('svg'))&&!v.closest('[id^="v3"]')&&!(+v.getAttribute('width')>0&&+v.getAttribute('width')<60));
 function unitSvg(d,u){const ps=placeable(d);return u.m==null?mapSvg(d):ps[u.m]}
-const ICONS={knox:['Knox box','#f28c00','K'],lock:['Lock box','#f28c00','L'],fdc:['FDC','#c8102e','FDC'],riser:['Sprinkler riser','#c8102e','R'],facp:['Fire alarm panel','#c8102e','FA'],gas:['Gas shutoff','#d49a00','G'],elec:['Electric shutoff','#2f5d8a','E'],water:['Water shutoff','#1a7fc1','W'],gate:['Gate','#555','GT'],hyd:['Hydrant','#c8102e','H'],stair:['Stair','#555','S'],roof:['Roof access','#555','RA'],stand:['Standpipe','#c8102e','SP'],piv:['PIV','#c8102e','PIV'],rtu:['Rooftop unit','#6b4f2a','RTU'],fw:['Fire wall','#c8102e','FW'],haz:['Hazard','#c8102e','!'],elev:['Elevator','#555','EL'],other:['Other','#0a7d32','•']};
-const ICON_OF=k=>{k=String(k||'').toLowerCase();return /knox/.test(k)?'knox':/lock ?box/.test(k)?'lock':/fdc|connection/.test(k)?'fdc':/riser|sprinkler/.test(k)?'riser':/alarm|facp|annunc/.test(k)?'facp':/gas/.test(k)?'gas':/electric|power|panel/.test(k)?'elec':/water/.test(k)?'water':/gate/.test(k)?'gate':/hydrant/.test(k)?'hyd':/standpipe/.test(k)?'stand':/\bpiv\b/.test(k)?'piv':/rooftop|rtu/.test(k)?'rtu':/fire wall|firewall/.test(k)?'fw':/roof access|ladder|hatch/.test(k)?'roof':/elevator/.test(k)?'elev':/stair/.test(k)?'stair':/hazard|haz/.test(k)?'haz':null};
+const ICONS={knox:['Knox box','#f28c00','K'],lock:['Lock box','#f28c00','L'],fdc:['FDC','#c8102e','FDC'],riser:['Sprinkler riser','#c8102e','R'],facp:['Fire alarm panel','#c8102e','FA'],gas:['Gas shutoff','#d49a00','G'],elec:['Electric shutoff','#2f5d8a','E'],water:['Water shutoff','#1a7fc1','W'],gate:['Gate','#555','GT'],hyd:['Hydrant','#c8102e','H'],stair:['Stair','#555','S'],roof:['Roof access','#555','RA'],stand:['Standpipe','#c8102e','SP'],piv:['PIV','#c8102e','PIV'],rtu:['Rooftop unit','#6b4f2a','RTU'],fw:['Fire wall','#c8102e','FW'],haz:['Hazard','#c8102e','!'],elev:['Elevator','#555','EL'],nfpa:['NFPA 704 hazmat','#c8102e','704'],other:['Other','#0a7d32','•']};
+const ICON_OF=k=>{k=String(k||'').toLowerCase();return /knox/.test(k)?'knox':/lock ?box/.test(k)?'lock':/fdc|connection/.test(k)?'fdc':/riser|sprinkler/.test(k)?'riser':/alarm|facp|annunc/.test(k)?'facp':/gas/.test(k)?'gas':/electric|power|panel/.test(k)?'elec':/water/.test(k)?'water':/gate/.test(k)?'gate':/hydrant/.test(k)?'hyd':/standpipe/.test(k)?'stand':/\bpiv\b/.test(k)?'piv':/rooftop|rtu/.test(k)?'rtu':/fire wall|firewall/.test(k)?'fw':/roof access|ladder|hatch/.test(k)?'roof':/elevator/.test(k)?'elev':/nfpa|704|hazmat|placard/.test(k)?'nfpa':/stair/.test(k)?'stair':/hazard|haz/.test(k)?'haz':null};
 // Brady 12-11: the gate icon is a bar with small "GATE" text above it
 function gateGlyph(d,host,cx,cy,s,cls){const w=s*.85,P=`M${cx-w},${cy}H${cx+w}`;
   const hit=d.createElementNS(SVGNS,'rect');const ha={x:cx-w-s*.15,y:cy-s*.75,width:2*w+s*.3,height:s*1.05,fill:'transparent'};for(const k in ha)hit.setAttribute(k,ha[k]);if(cls)hit.setAttribute('class',cls);host.append(hit);
@@ -488,8 +488,15 @@ const STD_ICON={fdc:['<rect x="-10" y="-6.5" width="20" height="13" rx="3" fill=
 function stdGlyph(d,host,kind,x,y,fs,label,cls){const g=STD_ICON[kind];if(!g)return false;const sc=fs*g[1];
   const doc=new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg"><g transform="translate('+x+' '+y+') scale('+sc.toFixed(4)+')">'+g[0]+(label&&g[2]?g[2]:'')+'</g></svg>','image/svg+xml');
   const n=d.importNode(doc.documentElement.firstElementChild,true);if(cls)n.setAttribute('class',cls);host.append(n);return true}
-function iconInto(d,gi,kind,x,y,fs){const ic=ICONS[kind]||ICONS.other,s=fs*.82,w=s*Math.max(1,ic[2].length*.6);
+// Brady 12-22: NFPA 704 diamond for hazmat; a label like "3-4-2" or "3-4-2-W" fills in health / fire / instability / special
+function nfpaGlyph(d,host,x,y,fs,lab){const h=fs*.8,q=h/2,m=String(lab||'').match(/([0-4])\D+([0-4])\D+([0-4])(?:\D+([A-Za-z]{1,3}))?/),v=m?[m[2],m[3],m[1],m[4]||'']:['','','',''];
+  const C=[['#e0261b',0,-q],['#f2c500',q,0],['#1f5fbf',-q,0],['#fff',0,q]],sw=(fs*.05).toFixed(2);
+  C.forEach(([f,dx,dy],i)=>{const cx=x+dx,cy=y+dy,pg=d.createElementNS(SVGNS,'polygon');pg.setAttribute('points',`${cx},${cy-q} ${cx+q},${cy} ${cx},${cy+q} ${cx-q},${cy}`);pg.setAttribute('fill',f);pg.setAttribute('stroke','#111');pg.setAttribute('stroke-width',sw);host.append(pg);
+    if(v[i]){const t=d.createElementNS(SVGNS,'text');const a={x:cx,y:cy+q*.05,'text-anchor':'middle','dominant-baseline':'middle','font-size':(q*(v[i].length>1?.62:.95)).toFixed(2),'font-weight':'800',fill:'#111'};for(const k in a)t.setAttribute(k,a[k]);t.textContent=v[i].toUpperCase();host.append(t)}});
+  const o=d.createElementNS(SVGNS,'polygon');o.setAttribute('points',`${x},${y-h} ${x+h},${y} ${x},${y+h} ${x-h},${y}`);o.setAttribute('fill','none');o.setAttribute('stroke','#111');o.setAttribute('stroke-width',(fs*.08).toFixed(2));host.append(o)}
+function iconInto(d,gi,kind,x,y,fs,lab){const ic=ICONS[kind]||ICONS.other,s=fs*.82,w=s*Math.max(1,ic[2].length*.6);
   if(kind==='gate'){gateGlyph(d,gi,x,y,s*1.4);return}
+  if(kind==='nfpa'){nfpaGlyph(d,gi,x,y,fs,lab);return}
   if(stdGlyph(d,gi,kind,x,y,fs,true))return;
   const r=d.createElementNS(SVGNS,'rect');const ra={x:x-w/2,y:y-s/2,width:w,height:s,rx:s*.22,fill:ic[1],stroke:'#fff','stroke-width':(fs*.07).toFixed(2)};for(const k in ra)r.setAttribute(k,ra[k]);gi.append(r);
   const tt=d.createElementNS(SVGNS,'text');const ta={x,y:y+fs*.03,'text-anchor':'middle','dominant-baseline':'middle','font-size':(fs*.5).toFixed(2),'font-weight':'800',fill:'#fff'};for(const k in ta)tt.setAttribute(k,ta[k]);tt.textContent=ic[2];gi.append(tt)}
@@ -594,7 +601,7 @@ function drawUnits(d,units){
     let g=sv.querySelector(':scope>g.qu');if(!g){g=d.createElementNS(SVGNS,'g');g.setAttribute('class','qu');sv.append(g)}
     const fs=fsOf(sv);
     if(u.i){const ic=ICONS[u.i]||ICONS.other;const gi=d.createElementNS(SVGNS,'g');gi.setAttribute('data-qu',i);gi.setAttribute('style','cursor:pointer');
-      iconInto(d,gi,u.i,u.x,u.y,fs);if(u.r||(u.z&&u.z!==1))gi.setAttribute('transform',`translate(${u.x} ${u.y}) rotate(${u.r||0}) scale(${u.z||1}) translate(${-u.x} ${-u.y})`);
+      iconInto(d,gi,u.i,u.x,u.y,fs,u.t);if(u.r||(u.z&&u.z!==1))gi.setAttribute('transform',`translate(${u.x} ${u.y}) rotate(${u.r||0}) scale(${u.z||1}) translate(${-u.x} ${-u.y})`);
       gi.append(d.createElementNS(SVGNS,'title'));gi.lastChild.textContent=u.t?ic[0]+': '+u.t:ic[0];
       g.append(gi);return}
     const t=d.createElementNS(SVGNS,'text');const a={x:u.x,y:u.y,'text-anchor':'middle','dominant-baseline':'middle','font-size':fs.toFixed(2),'font-weight':'700',fill:'#0a7d32',stroke:'#fff','stroke-width':(fs*.25).toFixed(2),'paint-order':'stroke','data-qu':i,style:'cursor:pointer'};for(const k in a)t.setAttribute(k,a[k]);t.textContent=u.t;g.append(t)});
@@ -757,7 +764,7 @@ function icons3d(doc,units){const all=(units||[]).filter(u=>u.i);if(!all.length)
   let D;try{D=JSON.parse(s.slice(i,j))}catch{return}
   const L=all.filter(u=>u.m==null);
   if(L.length&&D.svg&&D.svg.map){const ms=mapSvg(doc),vb=((ms&&ms.getAttribute('viewBox'))||'0 0 400 400').split(/[\s,]+/).map(Number);let m='';
-    L.forEach(u=>{const g=doc.createElementNS(SVGNS,'g');iconInto(doc,g,u.i,u.x,u.y,Math.max(vb[2]||400,vb[3]||400)/60*(u.z||1));if(u.r)g.setAttribute('transform','rotate('+u.r+' '+u.x+' '+u.y+')');m+=g.outerHTML});
+    L.forEach(u=>{const g=doc.createElementNS(SVGNS,'g');iconInto(doc,g,u.i,u.x,u.y,Math.max(vb[2]||400,vb[3]||400)/60*(u.z||1),u.t);if(u.r)g.setAttribute('transform','rotate('+u.r+' '+u.x+' '+u.y+')');m+=g.outerHTML});
     const t=D.svg.map,e=t.lastIndexOf('</svg>');if(e>0)D.svg.map=t.slice(0,e)+m+t.slice(e)}
   if(L.length)D.glabels=(D.glabels||[]).concat(L.map(u=>{const ic=ICONS[u.i]||ICONS.other;return[(u.t?ic[0]+': '+u.t:ic[0]).toUpperCase().slice(0,40),u.x,u.y,9,Math.round(10*(u.z||1)*10)/10,ic[1]]}));
   // Brady 12-15: icons placed on a floor layout also show on that floor in 3D (drawn into the matching 3D floor texture)
@@ -770,7 +777,7 @@ function icons3d(doc,units){const all=(units||[]).filter(u=>u.i);if(!all.length)
       const w=words([...sv.querySelectorAll('text')].filter(t=>!t.closest('g.qu,g.qleg')).map(t=>t.textContent).join(' '));let best=0,ks=[];
       Object.entries(keyW).forEach(([k,kw])=>{const v=sim(w,kw);if(v>best+.001){best=v;ks=[k]}else if(Math.abs(v-best)<=.001)ks.push(k)});if(best<.6)return;
       const g=doc.createElementNS(SVGNS,'g');const vb=(sv.getAttribute('viewBox')||'0 0 400 400').split(/[\s,]+/).map(Number);const fs=Math.max(vb[2]||400,vb[3]||400)/28*(u.z||1);
-      iconInto(doc,g,u.i,u.x,u.y,fs);if(u.r)g.setAttribute('transform','rotate('+u.r+' '+u.x+' '+u.y+')');const m=g.outerHTML;ks.forEach(k=>add[k]=(add[k]||'')+m)});
+      iconInto(doc,g,u.i,u.x,u.y,fs,u.t);if(u.r)g.setAttribute('transform','rotate('+u.r+' '+u.x+' '+u.y+')');const m=g.outerHTML;ks.forEach(k=>add[k]=(add[k]||'')+m)});
     Object.entries(add).forEach(([k,m])=>{const t=D.svg[k],e=t.lastIndexOf('</svg>');if(e>0)D.svg[k]=t.slice(0,e)+m+t.slice(e)})}
   sc.textContent=s.slice(0,i)+JSON.stringify(D)+s.slice(j)}
 // Brady 12-11: section order Hazards, Search, Fire attack, Construction and roof, then Alarm investigation, Access and entry, Utilities (display time, every plan)
@@ -904,12 +911,12 @@ async function renderPlan(){
   ${S.te===id&&html?`<div class="tebar" role="region" aria-label="Text editing"><div><b>Editing text</b></div><div class="acts"><button class="btn" id="tfb" aria-label="Bold" style="font-weight:800;min-width:44px">B</button><button class="btn" id="tfr" aria-label="Red text" style="color:#c8102e;font-weight:700">Red</button><button class="btn" id="tex">Cancel</button><button class="btn pri" id="tes">Save text</button></div></div><div class="tesp" style="height:70px"></div>`:''}
   ${html?'<div class="jbar" id="jbar" role="navigation" aria-label="Jump to"></div><iframe class="frame" id="fr" title="Pre-fire plan"></iframe>':`<div class="card"><h3>${p.status==='cantbuild'?'Claude can’t build this plan':p.status==='requested'?'Waiting for Claude to build this plan':p.status==='building'?'Claude is building this plan':'No plan page yet'}</h3>${p.status==='building'||p.status==='cantbuild'?progBar(p):''}<p class="mut">${p.requestNotes?esc(p.requestNotes):'Tell Claude in the project to work the queue.'}</p><button class="btn sm" id="cp2">Send to Claude</button>${p.status!=='complete'&&S.admin===true?' <button class="btn sm" id="delr">Cancel request</button>':''}</div>`}
   ${FLOW.includes(p.status)||html?`<div class="pfoot">${p.completedAt&&p.status==='complete'?`<div class="small mut">Completed ${fmtD(p.completedAt)}</div>`:''}${FLOW.includes(p.status)?steps(p)+dissem(p):''}</div>`:''}
-  <div class="acts pacts" style="margin-top:14px">${html&&S.admin===true?`<button class="btn ${S.qe?'pri':''}" id="qeb">${S.qe?'Close quick edit':'Quick edit'}</button>`:''}${S.admin===true?'<button class="btn" id="chb">Request a change</button>':''}${html?'<button class="btn" id="prb">Printable page</button>':''}${p.status==='complete'&&S.admin===true?'<button class="btn" id="reo">Reopen for field checking</button>':''}</div>
+  <div class="acts pacts" style="margin-top:14px">${html&&S.admin===true?`<button class="btn ${S.qe?'pri':''}" id="qeb">${S.qe?'Close quick edit':'Quick edit'}</button>`:''}<button class="btn" id="chb">Request a change</button>${html?'<button class="btn" id="prb">Printable page</button>':''}${p.status==='complete'&&S.admin===true?'<button class="btn" id="reo">Reopen for field checking</button>':''}</div>
   <div id="qe"></div>
   <div class="pmeta">${repOld(p)?'<div style="margin-top:4px">'+REPCK+'</div>':''}${p.updatedAt?`<div class="small mut" style="margin-top:4px">Last modified ${fmtDT(p.updatedAt)}${byWho(p)}</div>`:''}</div>`;
   const on=(s,f)=>{const e=$(s);if(e)e.onclick=f};
   on('#qeb',()=>{S.qe=!S.qe;S.qu=false;S.te=false;S.qtab=null;renderPlan().then(()=>{const b=$('#qeb');if(b)setTimeout(()=>b.scrollIntoView({block:'start',behavior:'smooth'}),400)})});
-  on('#chb',()=>openChange(p));
+  on('#chb',()=>S.admin===true?openChange(p):askChange(p));
   on('#prb',()=>openPrint(p,html));
   const now=()=>new Date().toISOString();
   on('#st1',()=>save(id,{status:'draft',draftAt:now()}).then(ok=>ok&&toast('Moved to field checking')));
@@ -1026,6 +1033,15 @@ function paginate(f){
     f._brk=brk;f._ph=PH;f._sy=sy;if($('#pvn'))$('#pvn').textContent=(brk.length+1)+' page'+(brk.length?'s':'')+' on letter paper';};
   d.body.style.position='relative';run();setTimeout(run,700);
 }
+function askChange(p){
+  const d=$('#dlg'),a=[p.address,p.city].filter(Boolean).join(', '),phone=!!navigator.share;let nm='';try{nm=localStorage.getItem('d6reqname')||''}catch{}
+  const F='style="width:100%;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;box-sizing:border-box"';
+  d.innerHTML=`<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="ct"><div class="card"><h2 id="ct">Request a change</h2><p class="small">${esc(a)}</p><form id="cf"><label for="cx">What should change?</label><textarea id="cx" required></textarea><label for="cn" style="display:block;margin-top:10px">Your name</label><input id="cn" required autocomplete="name" ${F}>
+  <p class="small mut" style="margin-top:10px">${phone?'Next, pick Messages or Mail and send it to the plan manager.':'This copies the request. Paste it into a text or email to the plan manager.'}</p><p class="acts" style="margin-top:12px"><button class="btn pri">${phone?'Send request':'Copy request'}</button><button type="button" class="btn" id="ccx">Cancel</button></p></form></div></div>`;
+  $('#cn').value=nm;$('#cx').focus();const close=()=>{d.innerHTML=''};$('#ccx').onclick=close;
+  $('#cf').onsubmit=async e=>{e.preventDefault();const n=$('#cn').value.trim(),t='Change request: '+a+'\n'+$('#cx').value.trim()+'\nFrom: '+n+'\n'+APP_URL+'#plan-'+p.id;try{localStorage.setItem('d6reqname',n)}catch{}
+    if(phone){try{await navigator.share({text:t});close()}catch(x){if(x.name!=='AbortError')toast('Could not open sharing. Try again.')}return}
+    try{await navigator.clipboard.writeText(t);close();toast('Copied. Paste it into a text or email to the plan manager.')}catch{toast('Could not copy. Select the text and copy it yourself.')}}}
 function openChange(p){
   const d=$('#dlg');
   d.innerHTML=`<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="ct"><div class="card"><h2 id="ct">Request a change</h2><p class="mut small">For bigger edits that need the drawings or a redraw. Small fixes like a Knox box location go in Quick edit and show up right away.</p><form id="cf"><label for="cx">What should change?</label><textarea id="cx" required></textarea>
@@ -1090,13 +1106,15 @@ function qzOpen(fr,id,sv,keep){
   const up=e=>{if(!pts.has(e.pointerId))return;pts.delete(e.pointerId);if(moved)d._qzT=Date.now();
     if(pts.size===1){const [a]=[...pts.values()];st={x0:a.x,y0:a.y,x,y};}else if(!pts.size)st=null};
   const clk=e=>{if(d._qzT&&Date.now()-d._qzT<450&&!isUi(e.target)){e.preventDefault();e.stopPropagation();d._qzT=0}};
+  // 3D from inside the opened map: close the map first so the 3D view isn't drawn under it (reported via the Prometheus thread 12-22)
+  const c3d=e=>{if(e.target.closest&&e.target.closest('.b3d'))close()};d.addEventListener('click',c3d,true);
   const wheel=e=>{e.preventDefault();zm(Math.exp(-e.deltaY*(e.ctrlKey?.01:.0025)),e.clientX,e.clientY)};
   const gst=e=>e.preventDefault();
   const rs=()=>ap();
   d.addEventListener('pointerdown',down);d.addEventListener('pointermove',move,{passive:false});d.addEventListener('pointerup',up);d.addEventListener('pointercancel',up);
   d.addEventListener('click',clk,true);d.addEventListener('wheel',wheel,{passive:false});d.addEventListener('gesturestart',gst);d.addEventListener('gesturechange',gst);w.addEventListener('resize',rs);
   function close(keepState){d.removeEventListener('pointerdown',down);d.removeEventListener('pointermove',move);d.removeEventListener('pointerup',up);d.removeEventListener('pointercancel',up);
-    d.removeEventListener('click',clk,true);d.removeEventListener('wheel',wheel);d.removeEventListener('gesturestart',gst);d.removeEventListener('gesturechange',gst);w.removeEventListener('resize',rs);
+    d.removeEventListener('click',clk,true);d.removeEventListener('click',c3d,true);d.removeEventListener('wheel',wheel);d.removeEventListener('gesturestart',gst);d.removeEventListener('gesturechange',gst);w.removeEventListener('resize',rs);
     bg.remove();bar.remove();sv.classList.remove('qzon');if(prevStyle==null)sv.removeAttribute('style');else sv.setAttribute('style',prevStyle);
     d.documentElement.style.overflow=htmlOv;d._qzClose=null;if(!keepState){S.qz=null;frFull(fr,false)}}
   d._qzClose=k=>{close(k);if(k&&!S.qu)frFull(fr,false)};

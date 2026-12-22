@@ -48,7 +48,6 @@ sub(r"function steps\(p\)\{.*?Step back</button>':''\}</div>`\}","function steps
 rep('Reopen as draft</button>','Reopen for field checking</button>')
 rep("on('#reo',()=>save(id,{status:'fieldchecked'}));","on('#reo',()=>save(id,{status:'draft'}).then(ok=>ok&&toast('Back to field checking')));")
 rep('${html?`<button class="btn ${S.qe?\'pri\':\'\'}" id="qeb">','${html&&S.admin===true?`<button class="btn ${S.qe?\'pri\':\'\'}" id="qeb">')
-rep('<button class="btn" id="chb">Request a change</button>','${S.admin===true?\'<button class="btn" id="chb">Request a change</button>\':\'\'}')
 rep("${d[k]&&S.admin!==true?'disabled title=\"Only the plan manager can uncheck this\"':''}","${S.admin!==true?'disabled':''}")
 rep("const sig=JSON.stringify([sp,S.qe,","const sig=JSON.stringify([sp,S.admin,S.qe,")
 rep("'Added to the work queue');return true}","'Change request sent to the plan manager');return true}")
@@ -126,6 +125,18 @@ function meTap(){
     {enableHighAccuracy:true,maximumAge:5000,timeout:20000});drawMe()}""")
 rep("$('#zf').onclick=()=>{fit();setVB()};","$('#zf').onclick=()=>{fit();setVB()};$('#zme').onclick=meTap;drawMe();")
 rep("const z=pz();$('#pzr').textContent=","const z=pz(),e=$('#pzr');if(e)e.textContent=")
+# Request a change for view-only crews (Brady 12-22): nothing can be saved without an editor code, so they send it from their own phone
+rep("on('#chb',()=>openChange(p));","on('#chb',()=>S.admin===true?openChange(p):askChange(p));")
+rep("function openChange(p){",r"""function askChange(p){
+  const d=$('#dlg'),a=[p.address,p.city].filter(Boolean).join(', '),phone=!!navigator.share;let nm='';try{nm=localStorage.getItem('d6reqname')||''}catch{}
+  const F='style="width:100%;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;box-sizing:border-box"';
+  d.innerHTML=`<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="ct"><div class="card"><h2 id="ct">Request a change</h2><p class="small">${esc(a)}</p><form id="cf"><label for="cx">What should change?</label><textarea id="cx" required></textarea><label for="cn" style="display:block;margin-top:10px">Your name</label><input id="cn" required autocomplete="name" ${F}>
+  <p class="small mut" style="margin-top:10px">${phone?'Next, pick Messages or Mail and send it to the plan manager.':'This copies the request. Paste it into a text or email to the plan manager.'}</p><p class="acts" style="margin-top:12px"><button class="btn pri">${phone?'Send request':'Copy request'}</button><button type="button" class="btn" id="ccx">Cancel</button></p></form></div></div>`;
+  $('#cn').value=nm;$('#cx').focus();const close=()=>{d.innerHTML=''};$('#ccx').onclick=close;
+  $('#cf').onsubmit=async e=>{e.preventDefault();const n=$('#cn').value.trim(),t='Change request: '+a+'\n'+$('#cx').value.trim()+'\nFrom: '+n+'\n'+APP_URL+'#plan-'+p.id;try{localStorage.setItem('d6reqname',n)}catch{}
+    if(phone){try{await navigator.share({text:t});close()}catch(x){if(x.name!=='AbortError')toast('Could not open sharing. Try again.')}return}
+    try{await navigator.clipboard.writeText(t);close();toast('Copied. Paste it into a text or email to the plan manager.')}catch{toast('Could not copy. Select the text and copy it yourself.')}}}
+function openChange(p){""")
 # 3D on phones (Brady 12-22): view3d.js opens it cleanly from an opened or zoomed map
 v3=hashlib.sha256(open(os.path.join(here,'..','view3d.js'),'rb').read()).hexdigest()[:10]
 rep(f'<script src="store.js?v={ver}"></script>',f'<script src="store.js?v={ver}"></script><script src="view3d.js?v={v3}"></script>')
