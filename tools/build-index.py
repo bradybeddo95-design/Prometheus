@@ -152,6 +152,19 @@ for v in ('a','A'):
     w={'a':'b','A':'B'}[v]
     o=f"let ang=Math.atan2({w}[1]-{v}[1],{w}[0]-{v}[0])*180/Math.PI;if(ang>90)ang-=180;if(ang<-90)ang+=180;"
     if o+"ang=snapAng" not in s: rep(o,o+"ang=snapAng(ang)??ang;")
+# Plan addresses on the map sit in the middle of the plan's own lot(s), not at its map point, which can land on the road (12-22)
+PA='const [x,y0]=P(p.lon,p.lat);const y=y0+13*s;'
+if 'function plblAt(' not in s:
+    rep('if(z>=PLBL_Z)for(const p of S.plans){','const lots=z>=PLBL_Z?planLots():[];if(z>=PLBL_Z)for(const p of S.plans){')
+    rep(PA,'const [x,y]=plblAt(p,s,lots);')
+    rep('function drawLabels(){',"""// where a plan's address goes: the middle of its lots; plans that share a lot, and lots too small to read, use the point below their mark
+function plblAt(p,s,all){const [px0,py0]=P(p.lon,p.lat),below=[px0,py0+13*s];if(!PAR||!PAR.n)return below;const mine=all.filter(([id])=>id===p.id).map(([,i])=>i);
+  if(!mine.length||all.some(([id,i])=>id!==p.id&&mine.includes(i)))return below;
+  const mid=l=>{const b=[1e9,1e9,-1e9,-1e9];for(const i of l){const q=PAR.bb[i];b[0]=Math.min(b[0],q[0]);b[1]=Math.min(b[1],q[1]);b[2]=Math.max(b[2],q[2]);b[3]=Math.max(b[3],q[3])}return[(b[0]+b[2])/2,(b[1]+b[3])/2,Math.max(b[2]-b[0],b[3]-b[1])]};
+  const on=c=>mine.some(i=>inParcel(i,c[0],c[1]));
+  for(const c of [mid(mine),...mine.map(i=>mid([i]))])if(on(c))return c[2]<14*s?[c[0],c[1]+13*s]:[c[0],c[1]];
+  return on([px0,py0])?[px0,py0]:below}
+function drawLabels(){""")
 # Disseminated check boxes: only the manager sees them (Brady 12-22)
 rep("function dissem(p){if(p.status!=='complete')return '';","function dissem(p){if(p.status!=='complete'||!(window.PROM&&PROM.isManager&&PROM.isManager()))return '';")
 open(sys.argv[2],'w').write(s)
