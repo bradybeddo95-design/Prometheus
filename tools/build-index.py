@@ -147,6 +147,11 @@ rep("let shown='';","let shown='',shown0='';")
 rep("f.classList.toggle('full',on);","f.classList.toggle('full',on);fullZoom(f,on);")
 rep("return;frFull(f,e.data.prefire3d)});","return;frFull(f,e.data.prefire3d);if(!e.data.prefire3d&&f._v3exit)f._v3exit()});")
 rep("S.planHtml[p.file]=await PROM.plan(p.file)}","S.planHtml[p.file]=(await PROM.plan(p.file)).replace('goTo(0,0,0,R*1.3)','goTo(0,0,0,R*1.3*(window.__v3f||1))')}")
+# District map: street names run straight when the street is within 6 degrees of N-S or E-W, like the plan maps (Brady 12-22)
+for v in ('a','A'):
+    w={'a':'b','A':'B'}[v]
+    o=f"let ang=Math.atan2({w}[1]-{v}[1],{w}[0]-{v}[0])*180/Math.PI;if(ang>90)ang-=180;if(ang<-90)ang+=180;"
+    if o+"ang=snapAng" not in s: rep(o,o+"ang=snapAng(ang)??ang;")
 # Disseminated check boxes: only the manager sees them (Brady 12-22)
 rep("function dissem(p){if(p.status!=='complete')return '';","function dissem(p){if(p.status!=='complete'||!(window.PROM&&PROM.isManager&&PROM.isManager()))return '';")
 open(sys.argv[2],'w').write(s)

@@ -740,6 +740,14 @@ function applyText(doc,t){if(!t)return;const by={};doc.querySelectorAll('[data-e
     const mk=slots.map(c=>{const m=doc.createComment('o');l.insertBefore(m,c);return m});mk.forEach((m,i)=>{l.insertBefore(all[i],m)});mk.forEach(m=>m.remove())});
 }
 // Brady 12-21: night view kept drawing text light while map/layout fills stayed light. Drawings always use the day palette (light-dark() vars resolve light) on a white card.
+// Brady 12-22: street names on maps run straight when the street is within 6 deg of N-S or E-W (page svgs + 3D textures)
+const ROADRX=/\b(St|Ave|Rd|Ct|Cir|Way|Dr|Pl|Ln|Blvd|Hwy|Highway|Loop|Ter|Pkwy|Street|Avenue|Road|Fwy)\b|^I-\d/;
+function snapAng(a){for(const k of [-180,-90,0,90,180])if(Math.abs(a-k)<6&&a!==k)return Math.abs(k)===180?0:k;return null}
+function roadSnap(doc){if(!doc)return;
+  doc.querySelectorAll('svg text[transform]').forEach(t=>{const tr=t.getAttribute('transform'),m=/^\s*rotate\(\s*([-\d.]+)/.exec(tr);if(!m||!ROADRX.test((t.textContent||'').trim()))return;const k=snapAng(+m[1]);if(k===null)return;t.setAttribute('transform',tr.replace(m[1],String(k)))});
+  const sc=[...doc.querySelectorAll('script')].find(x=>x.textContent.includes('const D='));if(!sc)return;const s=sc.textContent;
+  const o=s.replace(/(<text\b[^>]*?transform=\\"rotate\()([-\d.]+)([^>]*>)([^<]{2,40})</g,(all,a,n,b,t)=>{if(!ROADRX.test(t.trim()))return all;const k=snapAng(+n);return k===null?all:a+k+b+t+'<'});
+  if(o!==s)sc.textContent=o}
 function nightSvg(doc){if(!doc||!doc.head||doc.getElementById('nsvg'))return;const st=doc.createElement('style');st.id='nsvg';
   st.textContent='svg{color-scheme:light}:root[data-theme=dark] .fig>svg,:root[data-theme=dark] .mapfig svg,:root[data-theme=dark] .planbox svg:not(.narrow){background:#fff;border-radius:6px}@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .fig>svg,:root:not([data-theme=light]) .mapfig svg{background:#fff;border-radius:6px}}';doc.head.append(st)}
 function minPanel(doc){if(!doc||doc.getElementById('v3min')||!doc.getElementById('v3p'))return;const st=doc.createElement('style');st.textContent='#v3min{position:absolute;top:6px;right:6px;width:34px;height:34px;border:1px solid #888;border-radius:6px;background:#fff;color:#111;font:800 20px/1 Barlow,system-ui,sans-serif;cursor:pointer;padding:0}#v3pt{padding-right:40px}#v3p.min{padding:8px 12px}#v3p.min #v3pt{margin-bottom:0;font-size:16px;cursor:pointer}#v3p.min #v3min{top:50%;transform:translateY(-50%);width:28px;height:28px;font-size:17px}#v3p.min #v3pt small,#v3p.min .v3info,#v3p.min .v3row{display:none!important}';doc.head.append(st);const sc=doc.createElement('script');sc.textContent="(()=>{const p=document.getElementById('v3p');if(!p||document.getElementById('v3min'))return;const b=document.createElement('button');b.id='v3min';b.type='button';const set=m=>{p.classList.toggle('min',m);b.textContent=m?'+':'\\u2013';b.setAttribute('aria-label',m?'Show floor buttons':'Minimize');b.title=m?'Show':'Minimize'};b.onclick=e=>{e.stopPropagation();set(!p.classList.contains('min'))};document.getElementById('v3pt').addEventListener('click',()=>{if(p.classList.contains('min'))set(false)});p.prepend(b);set(false)})();";doc.body.append(sc)}
@@ -876,6 +884,7 @@ function applyQuick(html,q,done){
   noVerify(doc);
   try{minPanel(doc)}catch{}
   try{nightSvg(doc)}catch{}
+  try{roadSnap(doc)}catch{}
   drawMoves(doc,q.moves);drawUnits(doc,q.units);drawWalls(doc,q.walls);
   (q.notes||[]).forEach(n=>{const want=noteSec(n);const hs=[...doc.querySelectorAll('h2')];const h=hs.find(x=>x.textContent.trim()===want)||hs.find(x=>x.textContent.trim()==='Hazards')||hs[0];
     const sec=h?(h.closest('section')||h.parentElement):(doc.querySelector('main')||doc.body);let ul=[...sec.querySelectorAll(':scope>ul,:scope>div>ul')].filter(u=>!u.closest('svg,figure')).pop();
@@ -1373,7 +1382,7 @@ function drawLabels(){
   for(const r of show){let best=null,bl=0;for(const p of r.p){for(let i=1;i<p.length;i++){const a=P(...p[i-1]),b=P(...p[i]);const l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(l>bl){bl=l;best=[a,b]}}}
     const name=r.n.replace(/ (NB|SB|EB|WB)$/,'');if(!best||bl*z<name.length*7.5)continue;
     const [a,b]=best;const mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2;if(mx<VB.x||mx>VB.x+VB.w||my<VB.y||my>VB.y+VB.h)continue;
-    let ang=Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI;if(ang>90)ang-=180;if(ang<-90)ang+=180;
+    let ang=Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI;if(ang>90)ang-=180;if(ang<-90)ang+=180;ang=snapAng(ang)??ang;
     const hw=name.length*3.6*s,hh=8*s;const box=[mx-hw,my-hw,mx+hw,my+hw];if(placed.some(q=>!(box[2]<q[0]||box[0]>q[2]||box[3]<q[1]||box[1]>q[3])))continue;placed.push(box);
     out+=`<text x="${mx}" y="${my}" transform="rotate(${ang.toFixed(1)} ${mx} ${my})" font-size="${fs}" text-anchor="middle" dominant-baseline="middle" class="lbl" stroke-width="${3*s}" paint-order="stroke" font-weight="${r.c===9?700:500}">${esc(name)}</text>`}
   // local street lines + names, only when zoomed in (streets.json loads on first zoom-in)
@@ -1384,7 +1393,7 @@ function drawLabels(){
         lines+=`<path class="rl" d="M${q.map(v=>v[0].toFixed(1)+' '+v[1].toFixed(1)).join('L')}" vector-effect="non-scaling-stroke"/>`;
         let best=null,bl=0;for(let i=1;i<q.length;i++){const A=q[i-1],B=q[i];const mx=(A[0]+B[0])/2,my=(A[1]+B[1])/2;if(mx<X0||mx>X1||my<Y0||my>Y1)continue;const l=Math.hypot(B[0]-A[0],B[1]-A[1]);if(l>bl){bl=l;best=[A,B]}}
         if(!best||bl*z<r.n.length*6.2)continue;const [A,B]=best;const mx=(A[0]+B[0])/2,my=(A[1]+B[1])/2;
-        let ang=Math.atan2(B[1]-A[1],B[0]-A[0])*180/Math.PI;if(ang>90)ang-=180;if(ang<-90)ang+=180;
+        let ang=Math.atan2(B[1]-A[1],B[0]-A[0])*180/Math.PI;if(ang>90)ang-=180;if(ang<-90)ang+=180;ang=snapAng(ang)??ang;
         const hw=r.n.length*3.1*s+4*s,hh=7*s,ra=ang*Math.PI/180,ex=Math.abs(Math.cos(ra))*hw+Math.abs(Math.sin(ra))*hh,ey=Math.abs(Math.sin(ra))*hw+Math.abs(Math.cos(ra))*hh;const box=[mx-ex,my-ey,mx+ex,my+ey];if(box[0]<X0||box[2]>X1||box[1]<Y0||box[3]>Y1)continue;if(placed.some(q2=>!(box[2]<q2[0]||box[0]>q2[2]||box[3]<q2[1]||box[1]>q2[3])))continue;placed.push(box);
         out+=`<text x="${mx}" y="${my}" transform="rotate(${ang.toFixed(1)} ${mx} ${my})" font-size="${fl}" text-anchor="middle" dominant-baseline="middle" class="lbl lbll" stroke-width="${3*s}" paint-order="stroke">${esc(r.n)}</text>`}
       gl.innerHTML=lines}}
