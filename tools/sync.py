@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Keeps Prometheus in step with the pre-fire app.
+
+  sync.py init                                   make the passcode, data key and data/keys.json (once)
+  sync.py run --plans F --field F [--changes F] --existing F [--push] [--allow-drop]
+        F = the text files that db_list (as_file) saves: one JSON object per line {id, data, version}
+
+run publishes every plan whose app status is Field checking or Complete, drops the others, merges quick edits made on
+either side, rebuilds index.html, and lists what must be written back to the app in <work>/writes.json as
+[{op, path, file_path, ifVersion}], the form db_write_files takes. It never writes to the app itself.
+The merge base is the app's state as read on the last run, so a run that is cut short is safe to repeat."""
+import argparse,base64,gzip,hashlib,hmac,json,os,re,secrets,shutil,subprocess,sys
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+REPO=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PF=os.environ.get('PROM_FILES','/mnt/project-files'); APP=PF+'/prefire-app'; KEYF=os.environ.get('PROM_KEYS',PF+'/.keys/prometheus.json')
+ITER=600000; SHOW={'draft':'draft','fieldchecked':'draft','complete':'complete'}
+STATIC=['basemap.json','parcels.txt','parcel-info.json','streets.json','h2c.js','jspdf.js','qr.js']
+NAMES={'u_EmrmcNySoI9u03TSl6inDQ':'Brady','claude':'claude'}
+b64=lambda b:base64.b64encode(b).decode(); J=lambda o:json.dumps(o,sort_keys=True,ensure_ascii=False)
+norm=lambda c:re.sub(r'[^a-z0-9]','',c.lower())
+def seal(k,b): iv=secrets.token_bytes(12); return iv+AESGCM(k).encrypt(iv,b,None)
+def unseal(k,b): return AESGCM(k).decrypt(b[:12],b[12:],None)
+def rd(rel,k,default):
+    p=f'{REPO}/{rel}'
+    return json.loads(gzip.decompress(unseal(k,open(p,'rb').read()))) if os.path.exists(p) else default
+def wr(rel,k,obj):
+    """write only when the content changed, so quiet runs make no commit"""
+    p=f'{REPO}/{rel}'
+    if os.path.exists(p) and J(rd(rel,k,None))==J(obj): return False
+    open(p,'wb').write(seal(k,gzip.compress(json.dumps(obj,ensure_ascii=False,separators=(',',':')).encode(),9))); return True
+
+MISSING=object()
+def keyed(a):
+    m,n={},{}
+    for x in a:
+        k='i'+str(x['id']) if isinstance(x,dict) and x.get('id') is not None else 'k'+'|'.join(str(x.get(q,'')) for q in 'kmw') if isinstance(x,dict) and x.get('k') is not None else J(x)
+        n[k]=n.get(k,0)+1; m[k if n[k]==1 else f'{k}#{n[k]}']=x
+    return m
+def merge3(b,a,s):
+    """b = common base, a and s = the two sides; s wins a true conflict (same rules as store.js)"""
+    eq=lambda x,y:(x is y) if MISSING in (x,y) or x is MISSING or y is MISSING else J(x)==J(y)
+    if eq(a,s) or eq(b,s): return a
+    if eq(b,a): return s
+    if isinstance(a,dict) and isinstance(s,dict):
+        B=b if isinstance(b,dict) else {}; o={}
+        for k in list(a)+[k for k in s if k not in a]:
+            v=merge3(B.get(k,MISSING),a.get(k,MISSING),s.get(k,MISSING))
+            if v is not MISSING: o[k]=v
+        return o
+    if isinstance(a,list) and isinstance(s,list):
+        B,A,S=keyed(b if isinstance(b,list) else []),keyed(a),keyed(s); o=[]
+        for k in list(S)+[k for k in A if k not in S]:
+            v=merge3(B.get(k,MISSING),A.get(k,MISSING),S.get(k,MISSING))
+            if v is not MISSING: o.append(v)
+        return o
+    return s
+
+def docs(f):
+    if not f: return {}      # an empty collection saves no file
+    out={}
+    for l in open(f):
+        l=l.strip()
+        if l.startswith('{'):
+            d=json.loads(l)
+            if 'id' in d and 'data' in d: out[d['id']]=(d['data'],d.get('version'))
+            elif d.get('tooLarge'): sys.exit(f"STOP: {d['id']} was too large to list")
+    return out
+def git(*a,check=True): return subprocess.run(['git','-C',REPO,*a],check=check,capture_output=True,text=True)
+
+def init():
+    if os.path.exists(KEYF): sys.exit('keys already exist')
+    words=[w.strip().split()[-1] for w in open(sys.argv[2]) if w.strip()]; words=[w for w in words if re.fullmatch('[a-z]{4,7}',w)]
+    code=' '.join(secrets.choice(words) for _ in range(5)); salt=secrets.token_bytes(16); dk=secrets.token_bytes(32)
+    kek=hashlib.pbkdf2_hmac('sha256',norm(code).encode(),salt,ITER)
+    os.makedirs(os.path.dirname(KEYF),exist_ok=True); json.dump({'passcode':code,'salt':b64(salt),'dk':b64(dk)},open(KEYF,'w'))
+    json.dump({'v':1,'salt':b64(salt),'crew':b64(seal(kek,json.dumps({'dk':b64(dk)}).encode()))},open(REPO+'/data/keys.json','w'),indent=1)
+    json.dump({'editors':[]},open(REPO+'/data/editors.json','w'),indent=1); print('words',len(words),'keys written')
+
+def run(o):
+    dk=base64.b64decode(json.load(open(KEYF))['dk']); rep={}
+    if o.push:
+        git('fetch','-q','origin','main'); git('checkout','-q','-B','main','origin/main'); git('reset','-q','--hard','origin/main')
+    P,F,C,E=(docs(f) for f in (o.plans,o.field,o.changes,o.existing))
+    old=rd('data/plans.bin',dk,{'plans':{},'files':{}}); live=rd('data/live.bin',dk,{'field':{},'changes':{},'status':{}}); base=rd('data/base.bin',dk,{'field':{},'changes':{},'status':{}})
+    # ---- plans
+    plans,files,miss={}, {}, []; exist={}
+    for i,(p,_) in sorted(P.items()):
+        if p.get('status') not in SHOW: continue
+        src=f"{APP}/{p.get('file') or ''}"
+        if not p.get('file') or not os.path.isfile(src): miss.append(i); continue
+        html=open(src,'rb').read(); sha=hashlib.sha256(html).hexdigest(); rel='p/'+hmac.new(dk,i.encode(),'sha256').hexdigest()[:20]+'.bin'
+        files[rel]=sha
+        if old['files'].get(rel)!=sha or not os.path.exists(f'{REPO}/{rel}'):
+            os.makedirs(REPO+'/p',exist_ok=True); open(f'{REPO}/{rel}','wb').write(seal(dk,gzip.compress(html,9)))
+        q={k:p[k] for k in ('address','city','name','occupancy','parcel','parcels','lat','lon','completedAt','fieldCheckedAt','fieldCheckedByName','draftAt','updatedAt','quick','dissem') if p.get(k) is not None}
+        q.update(status=SHOW[p['status']],file=f'{rel}?v={sha[:10]}')
+        if p.get('updatedBy') in NAMES: q['updatedBy']=NAMES[p['updatedBy']]
+        plans[i]=q
+        for l in {str(x) for x in [p.get('parcel'),*(p.get('parcels') or [])] if x}:
+            if l in E: exist[l]={'old':True}
+    n0=len(old['plans'])
+    if n0-len(plans)>max(10,n0*.2) and not o.allow_drop: sys.exit(f'STOP: only {len(plans)} plans to publish, was {n0}. Check the app data, then use --allow-drop if this is right.')
+    if os.path.isdir(REPO+'/p'):
+        for f in os.listdir(REPO+'/p'):
+            if 'p/'+f not in files: os.remove(f'{REPO}/p/{f}')
+    # ---- quick edits, change requests, status
+    writes=[]; core=lambda d:{k:d[k] for k in ('quick','dissem') if d.get(k) is not None}
+    nf,nb={}, {'field':{},'changes':{},'status':{}}
+    for i in sorted(P):
+        a,ver=F.get(i,({},None)); s=live['field'].get(i)
+        if i in plans and i in F: nb['field'][i]=core(a)
+        if s is None and i not in F: continue
+        A=core(a) if i in F else MISSING; S_=core(s) if s is not None else MISSING; B=base['field'].get(i,MISSING)
+        if s is None: m=A
+        elif i not in F: m=S_
+        else: m=merge3(B,A,S_) if str(s.get('updatedAt',''))>=str(a.get('updatedAt','')) else merge3(B,S_,A)
+        at=max(str(a.get('updatedAt') or ''),str((s or {}).get('updatedAt') or '')); newer=s if s is not None and str(s.get('updatedAt') or '')==at else a
+        if s is not None and (i not in F or J(m)!=J(core(a))):
+            d={**a,'quick':m.get('quick'),'dissem':m.get('dissem'),'updatedAt':at}; d.pop('updatedBy',None); writes.append(('set',f'field/{i}',d,ver))
+        if i in plans:
+            who=newer.get('updatedBy'); nf[i]={**m,'updatedAt':at}
+            who=NAMES.get(who,who if newer is s else None)
+            if who: nf[i]['updatedBy']=who
+    ns={}
+    for i,s in live['status'].items():
+        if i not in P or P[i][0].get('status') not in SHOW: continue
+        app=SHOW[P[i][0]['status']]; was=base['status'].get(i,app)
+        if app==s['status'] or app!=was: continue        # already in the app, or Brady changed it there since
+        ns[i]=s; writes.append(('update',f'plans/{i}',{k:v for k,v in s.items() if k!='updatedBy'},P[i][1]))
+    nb['status']={i:q['status'] for i,q in plans.items()}
+    nc={}
+    for i,(c,_) in C.items():
+        if c.get('plan') in plans and c.get('status')!='done': nc[i]={k:c[k] for k in ('plan','text','scope','status','created') if k in c}; nb['changes'][i]=1
+    for i,c in live['changes'].items():
+        if i in C or i in base['changes'] or c.get('plan') not in P: continue
+        d={'plan':c['plan'],'text':str(c.get('text',''))[:4000],'scope':'plan','status':'open','created':c.get('created'),'from':'Prometheus: '+str(c.get('by',''))}
+        writes.append(('set',f'changes/{i}',d,None))
+        if c['plan'] in plans: nc[i]=c
+    wr('data/plans.bin',dk,{'plans':plans,'files':files,'existing':exist}); wr('data/live.bin',dk,{'field':nf,'changes':nc,'status':ns}); wr('data/base.bin',dk,nb)
+    # ---- app shell
+    for f in STATIC:
+        if os.path.exists(f'{APP}/{f}'): shutil.copyfile(f'{APP}/{f}',f'{REPO}/{f}')
+    tmp=REPO+'/.index.tmp'; r=subprocess.run([sys.executable,'-I',REPO+'/tools/build-index.py',APP+'/index.html',tmp],capture_output=True,text=True)
+    if r.returncode==0: os.replace(tmp,REPO+'/index.html')
+    else: rep['page_not_updated']=(r.stderr or r.stdout).strip()[:400]
+    # ---- what to write back to the app
+    W=o.work; shutil.rmtree(W,ignore_errors=True); os.makedirs(W); wl=[]
+    for n,(op,path,d,ver) in enumerate(writes):
+        fp=f'{W}/{n}.json'; json.dump(d,open(fp,'w'),ensure_ascii=False); wl.append({'op':op,'path':path,'file_path':fp,**({'ifVersion':ver} if ver else {})})
+    json.dump(wl,open(W+'/writes.json','w'))
+    git('add','-A'); ch=git('diff','--cached','--name-only').stdout.split()
+    rep.update(plans=len(plans),added=sorted(set(plans)-set(old['plans'])),removed=sorted(set(old['plans'])-set(plans)),missing_page=miss,files_changed=len(ch),app_writes=len(wl))
+    if o.push and ch:
+        git('-c','user.name=Claude','-c','user.email=noreply@anthropic.com','commit','-q','-m','Sync plans')
+        p=git('push','-q','origin','HEAD:main',check=False)
+        rep['pushed']=p.returncode==0
+        if p.returncode: rep['push_error']=p.stderr.strip()[-300:]
+    print(json.dumps(rep,indent=1))
+    if wl: print('Write back to the app with db_write_files, up to 50 at a time:'); print(json.dumps(wl))
+
+if __name__=='__main__':
+    if sys.argv[1:2]==['init']: init()
+    else:
+        a=argparse.ArgumentParser(); a.add_argument('cmd',choices=['run'])
+        for k in ('plans','field','changes','existing'): a.add_argument('--'+k,default=None,required=k in ('plans','field','existing'))
+        a.add_argument('--work',default='/tmp/prometheus-writes'); a.add_argument('--push',action='store_true'); a.add_argument('--allow-drop',action='store_true'); run(a.parse_args())

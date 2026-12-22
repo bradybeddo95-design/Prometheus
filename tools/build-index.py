@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Builds Prometheus' index.html from the pre-fire app's index.html.
+Usage: build-index.py <app index.html> <out index.html>
+Every patch must match exactly; if the app changed one of these spots the build stops and the old page stays live."""
+import hashlib,os,re,sys
+s=open(sys.argv[1]).read()
+def rep(a,b,n=1):
+    global s
+    c=s.count(a)
+    if c!=n: sys.exit(f'PATCH FAILED: expected {n}, found {c}: {a[:90]!r}')
+    s=s.replace(a,b)
+def sub(p,b,n=1):
+    global s
+    s,c=re.subn(p,lambda m:b,s,flags=re.S)
+    if c!=n: sys.exit(f'PATCH FAILED: expected {n}, found {c}: {p[:90]!r}')
+here=os.path.dirname(os.path.abspath(__file__))
+ver=hashlib.sha256(open(os.path.join(here,'..','store.js'),'rb').read()).hexdigest()[:10]
+
+# head, title, icons
+rep('<head>\n','<head><meta name="robots" content="noindex,nofollow">\n<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png"><link rel="icon" type="image/svg+xml" href="icon.svg"><link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png"><link rel="manifest" href="manifest.webmanifest"><meta name="apple-mobile-web-app-title" content="Prometheus">\n')
+sub(r'<title>.*?</title>','<title>Prometheus</title>')
+rep('initial-scale=1">\n<title>','initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#46729e" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#2c4a68" media="(prefers-color-scheme: dark)">\n<title>')
+rep('<h1>District 6 Pre-Fire Plans</h1><div class="hsub">The Promethean Gift</div>','<h1>Prometheus</h1><div class="hsub">District 6 crew map and field checks</div>')
+rep('<body>\n<header class="top">',f'<body>\n<script src="store.js?v={ver}"></script>\n<header class="top">')
+CSS='''
+.top{padding-top:calc(18px + env(safe-area-inset-top,0px))}.hbtns{white-space:nowrap}
+.lseg .lt{min-width:0;overflow-wrap:anywhere}@media(max-width:640px){.lseg button{flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;padding:8px 12px;min-height:64px}.lseg .lc{min-width:0}}
+#pgate{position:fixed;inset:0;z-index:9999;overflow:auto;display:grid;place-items:center;padding:24px;background:#14263a;color:#fff}
+#pgate form{width:min(360px,100%);display:grid;gap:10px}#pgate img{border-radius:16px}#pgate h1{margin:6px 0 0;font-size:34px}#pgate p{margin:0;opacity:.9}#pgate label{margin-top:12px;font-weight:600}
+#pgate input{min-height:50px;padding:0 14px;border-radius:8px;border:1px solid #8aa3bd;font-size:18px;background:#fff;color:#111}#pgate button{min-height:50px;border:0;border-radius:8px;background:#ffb52e;color:#14263a;font:700 18px inherit;font-family:inherit;cursor:pointer}#pgate button:disabled{opacity:.6}#pgm{min-height:1.4em;color:#ffd58a;opacity:1}
+.msearch{position:relative;margin-bottom:10px;z-index:6}.msearch input{width:100%;box-sizing:border-box;min-height:48px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:17px}
+.msres{position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--card);border:1px solid var(--line);border-radius:10px;max-height:min(50vh,380px);overflow:auto;box-shadow:0 8px 24px #0004}.msres:empty{display:none}
+.msres button{display:flex;justify-content:space-between;gap:10px;align-items:center;width:100%;min-height:48px;padding:8px 14px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.msres button:last-child{border-bottom:0}.msres button:hover,.msres button:focus-visible{background:light-dark(#eef4fb,#26323f)}.msres .t{font-size:13px;white-space:nowrap;color:var(--mut)}.msres .t.has{color:light-dark(#0b57b0,#8cc0ff);font-weight:700}.msres p{margin:0;padding:14px;color:var(--mut)}
+'''
+rep("</style>\n<script>try{const t=localStorage.getItem('d6theme')",CSS+"</style>\n<script>try{const t=localStorage.getItem('d6theme')")
+
+# only Library and Map
+rep('<a href="#queue" data-v="queue">','<a href="#queue" data-v="queue" hidden style="display:none">')
+rep('<a href="#standards" data-v="standards">','<a href="#standards" data-v="standards" hidden style="display:none">')
+rep("return['library','map','queue','standards'].includes(h)","return['library','map'].includes(h)")
+sub(r'(?<=aria-label="Search plans">\n  )<div class="dbox" role="group" aria-labelledby="dttl">.*?</span></div>\n','\n')
+rep('<div class="lseg" role="group" aria-label="Show">${[[\'review\',\'Editing first draft\',p=>p.status===\'review\'],','<div class="lseg" role="group" aria-label="Show" style="grid-template-columns:repeat(3,minmax(0,1fr))">${[')
+rep("['draft','Field checking',p=>","['draft','Field Checking',p=>")
+rep("draft:'Field checking',fieldchecked:'Field checked',complete:'Complete'}","draft:'Field Checking',fieldchecked:'Field Checking',complete:'Complete'}")
+rep('return `<a class="item" href="#plan-','return `<a class="item" data-st="${esc(p.status)}" href="#plan-')
+
+# plan page: the status label always shows; editing tools only for editors
+rep("${FLOW.includes(p.status)?'':`<div style=\"margin-top:6px\"><span class=\"pill","${`<div style=\"margin-top:6px\"><span class=\"pill")
+sub(r"function steps\(p\)\{.*?Step back</button>':''\}</div>`\}","function steps(p){return S.admin===true&&(p.status==='draft'||p.status==='fieldchecked')?'<div class=\"steps\"><button class=\"btn sm ok\" id=\"st2\" type=\"button\">Field check done: mark Complete</button></div>':''}")
+rep('Reopen as draft</button>','Reopen for field checking</button>')
+rep("on('#reo',()=>save(id,{status:'fieldchecked'}));","on('#reo',()=>save(id,{status:'draft'}).then(ok=>ok&&toast('Back to field checking')));")
+rep('${html?`<button class="btn ${S.qe?\'pri\':\'\'}" id="qeb">','${html&&S.admin===true?`<button class="btn ${S.qe?\'pri\':\'\'}" id="qeb">')
+rep('<button class="btn" id="chb">Request a change</button>','${S.admin===true?\'<button class="btn" id="chb">Request a change</button>\':\'\'}')
+rep("${d[k]&&S.admin!==true?'disabled title=\"Only the plan manager can uncheck this\"':''}","${S.admin!==true?'disabled':''}")
+rep("const sig=JSON.stringify([sp,S.qe,","const sig=JSON.stringify([sp,S.admin,S.qe,")
+rep("'Added to the work queue');return true}","'Change request sent to the plan manager');return true}")
+rep("${S.admin===true?'<label style=\"font-weight:400\"><input type=\"radio\" name=\"sc\" value=\"all\">","${false?'<label style=\"font-weight:400\"><input type=\"radio\" name=\"sc\" value=\"all\">")
+rep("waiting for Claude:</b>","waiting:</b>")
+rep('placeholder="What should Claude use this for? (optional)"','placeholder="Note (optional)"')
+rep("'Could not read the picture.'","'Type what the picture shows, then save.'")
+rep("const r=await fetch(p.file);if(!r.ok)throw 0;S.planHtml[p.file]=await r.text()","S.planHtml[p.file]=await PROM.plan(p.file)")
+rep("}catch{S.planHtml[p.file]=''}}\n  return","}catch{toast('The plan could not be loaded. Check your connection.');return null}}\n  return")
+rep("const APP_URL='https://claude.ai/artifact/HMegCtPj1qck4mgMq4KACb';","const APP_URL=location.origin+location.pathname.replace(/index\\.html$/,'');")
+
+# map: one mark for lots that have a plan, and a search bar (Brady 12-21)
+rep("const PLAN_ONLY=false;","const PLAN_ONLY=true;")
+rep("st[id]==='complete'?'20,140,60':(st[id]==='fieldchecked'||st[id]==='draft'||st[id]==='review')?'245,140,0':'122,135,148'","'20,105,215'")
+rep("st[id]==='complete'?'40,200,90':(st[id]==='fieldchecked'||st[id]==='draft'||st[id]==='review')?'255,150,30':'200,205,210'","'60,150,255'")
+rep("fill=\"${col[p.status]||'#7a8794'}\"",'fill="#1469d7"')
+rep("on.filter(p=>!pp.has(p.id)).map(p=>{const [x,y]=P(p.lon,p.lat);const r=(S.sel===p.id?11:8)*s;",
+    "on.filter(p=>{if(!pp.has(p.id))return true;const b=PAR.bb[pp.get(p.id)];return Math.max(b[2]-b[0],b[3]-b[1])<14*s}).map(p=>{let [x,y]=P(p.lon,p.lat);if(pp.has(p.id)){const b=PAR.bb[pp.get(p.id)];x=(b[0]+b[2])/2;y=(b[1]+b[3])/2}const r=(S.sel===p.id?9:pp.has(p.id)?5:7)*s;")
+rep('r="${r+10*s}" fill="transparent"','r="${r+6*s}" fill="transparent"')
+rep('stroke-width="${2.5*s}"/></g>`}).join','stroke-width="${1.5*s}"/></g>`}).join')
+sub(r'<div class="maplegend">.*?Station</span></div>\n','<div class="maplegend"><span><i class="sw" style="background:rgba(20,105,215,.55);border-color:#1469d7"></i>Has a pre-fire plan (tap to open)</span><span><i class="sw" style="background:#ececec;border-color:#dedede"></i>No plan</span><span><i style="display:inline-block;width:12px;height:12px;background:light-dark(#222,#ddd);margin-right:6px;vertical-align:-1px"></i>Station</span></div>\n')
+sub(r"function mfLegend\(\)\{const lg=document\.querySelector\('\.maplegend'\);if\(!lg\)return;","function mfLegend(){return;const lg=null;")
+rep('  m.innerHTML=`<div class="mapwrap" id="mw">','  m.innerHTML=`<div class="msearch" role="search"><input type="search" id="mq" placeholder="Search address, name or street" aria-label="Search the map" autocomplete="off" enterkeyhint="search"><div class="msres" id="msr"></div></div><div class="mapwrap" id="mw">')
+rep("  drawPins();loadParcels();mfLegend();\n}","  drawPins();loadParcels();mapSearch();\n}\n"+r'''let STR=null;
+function mapGo(b,min){const r=svg.getBoundingClientRect(),ar=(r.height||500)/(r.width||800);let w=Math.max((b[2]-b[0])*3,(b[3]-b[1])*3/ar,min||55);VB={x:(b[0]+b[2])/2-w/2,y:(b[1]+b[3])/2-w*ar/2,w,h:w*ar};setVB();drawPop()}
+function mapSearch(){
+  const q=$('#mq'),box=$('#msr');let hits=[];
+  const lots=()=>{const o=[];if(PAR&&PAR.n)for(const i in PAR.info){const r=PAR.info[i];if(r[1])o.push([+i,r])}return o};
+  // exact words first, then word beginnings; loose or misspelled matches only when nothing better exists
+  const rank=(hay,t)=>{const H=srchWords(hay),Q=srchWords(t);return Q.every(w=>H.includes(w))?0:Q.every(w=>H.some(h=>h.startsWith(w)))?1:srchHit(hay,t)?2:9};
+  const best=(l,n)=>{l=l.filter(h=>h.s<9);const lo=Math.min(...l.map(h=>h.s));return l.filter(h=>h.s<=Math.max(lo,1)).sort((a,b)=>a.s-b.s||houseNo(a.a)-houseNo(b.a)||String(a.a).localeCompare(b.a)).slice(0,n)};
+  const find=t=>{const acct=/\d{6}/.test(t);
+    const pl=best(S.plans.map(p=>({k:'plan',p,a:p.address,n:p.name,s:rank([p.address,p.city,p.name,p.occupancy,...(acct?[p.parcel,...(p.parcels||[])]:[])].join(' '),t)})),12);
+    const has=new Set();try{for(const [,i] of planLots())has.add(i)}catch{}
+    const lo=best(lots().filter(([i])=>!has.has(i)).map(([i,r])=>({k:'lot',i,a:tcAddr(String(r[1])),n:r[3]?tcUse(String(r[3])):'',s:rank(r[1]+' '+(r[2]||'')+(acct?' '+r[0]:''),t)})),6);
+    const st=STR&&!/^\s*\d+\s*$/.test(t)?best([...new Set(STR.map(r=>r.n))].map(n=>({k:'st',a:n,s:rank(n,t)})),4):[];
+    const all=[...pl,...lo,...st],m=Math.min(...all.map(h=>h.s));return all.filter(h=>h.s<=Math.max(m,1)).sort((a,b)=>a.s-b.s)};
+  const go=h=>{box.innerHTML='';hits=[];q.blur();
+    if(h.k==='plan'){q.value=h.a;S.sel=h.p.id;S.selP=null;const i=planParcels().get(h.p.id);if(i!=null)mapGo(PAR.bb[i]);else if(typeof h.p.lat==='number'){const [x,y]=P(h.p.lon,h.p.lat);mapGo([x,y,x,y])}else location.hash='#plan-'+h.p.id}
+    else if(h.k==='lot'){q.value=h.a;S.sel=null;S.selP=h.i;mapGo(PAR.bb[h.i])}
+    else{q.value=h.a;S.sel=S.selP=null;const b=[1e9,1e9,-1e9,-1e9];for(const r of STR)if(r.n===h.a)for(const l of r.p)for(const v of l){const [x,y]=P(v[0],v[1]);b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],y);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],y)}const w=b[2]-b[0],hh=b[3]-b[1];mapGo([b[0]+w/3,b[1]+hh/3,b[2]-w/3,b[3]-hh/3],160)}};
+  const show=()=>{const t=q.value.trim();if(t.length<2){box.innerHTML='';hits=[];return}hits=find(t);
+    box.innerHTML=hits.length?hits.map((h,i)=>`<button type="button" data-h="${i}"><span><b>${esc(h.a)}</b>${h.n&&h.n!==h.a?`<br><span class="small mut">${esc(h.n)}</span>`:''}</span><span class="t${h.k==='plan'?' has':''}">${h.k==='plan'?'Has a plan':h.k==='lot'?'No plan':'Street'}</span></button>`).join(''):'<p>No match in District 6 plans, commercial lots or streets.</p>';
+    box.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>go(hits[+b.dataset.h]))};
+  q.oninput=()=>{if(!q.value){S.sel=S.selP=null;drawParcels();drawPins()}show()};q.onfocus=show;
+  q.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(hits[0])go(hits[0])}else if(e.key==='Escape')box.innerHTML='';else if(e.key==='ArrowDown'){const b=box.querySelector('button');if(b){e.preventDefault();b.focus()}}};
+  box.onkeydown=e=>{const b=document.activeElement;if(e.key==='ArrowDown'&&b.nextElementSibling){e.preventDefault();b.nextElementSibling.focus()}else if(e.key==='ArrowUp'){e.preventDefault();(b.previousElementSibling||q).focus()}else if(e.key==='Escape'){box.innerHTML='';q.focus()}};
+  $('#mw').addEventListener('pointerdown',()=>{box.innerHTML=''},true);
+  if(!STR)fetch('streets.json').then(r=>r.json()).then(j=>{STR=j.streets||[]}).catch(()=>{});
+}''')
+# lot popup: no request, combine or remove tools here
+sub(r"`<a class=\"btn pri sm\" style=\"display:inline-flex;align-items:center;text-decoration:none\" href=\"#plan-\$\{esc\(pl\.id\)\}\">Open plan</a>`:gone\?.*?Remove as target hazard</button>`","`<a class=\"btn pri sm\" style=\"display:inline-flex;align-items:center;text-decoration:none\" href=\"#plan-${esc(pl.id)}\">Open plan</a>`:'<b>No pre-fire plan</b>'")
+rep("const gone=!pl&&S.rm&&S.rm[String(pid)];","const gone=false;")
+rep('${!pl&&!gone&&S.ex&&S.ex[String(pid)]?',"${false?")
+rep('<button class="btn sm" id="addl">Add or remove lots</button>','')
+open(sys.argv[2],'w').write(s)
+print('index ok',len(s))
