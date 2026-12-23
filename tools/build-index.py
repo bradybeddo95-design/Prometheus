@@ -165,6 +165,10 @@ function plblAt(p,s,all){const [px0,py0]=P(p.lon,p.lat),below=[px0,py0+13*s];if(
   for(const c of [mid(mine),...mine.map(i=>mid([i]))])if(on(c))return c[2]<14*s?[c[0],c[1]+13*s]:[c[0],c[1]];
   return on([px0,py0])?[px0,py0]:below}
 function drawLabels(){""")
+# Map marks: blue lots only, no dots (Brady 12-22). Small lots keep an unseen tap area, and a lot with several plans opens the one nearest the tap.
+rep("""<circle cx="${x}" cy="${y}" r="${r}" fill="#1469d7" stroke="#fff" stroke-width="${1.5*s}"/></g>`""","</g>`")
+rep("if(hit!=null)for(const [id,i] of planLots())if(i===hit){pl=id;break}","if(hit!=null){let bd=1e18;for(const [id,i] of planLots())if(i===hit){const q=S.plans.find(z=>z.id===id),[qx,qy]=P(q.lon,q.lat),dd=(qx-X)**2+(qy-Y)**2;if(pl===null||dd<bd){pl=id;bd=dd}}}")
+rep("return c[2]<14*s?[c[0],c[1]+13*s]:[c[0],c[1]];","return[c[0],c[1]];")
 # Disseminated check boxes: only the manager sees them (Brady 12-22)
 rep("function dissem(p){if(p.status!=='complete')return '';","function dissem(p){if(p.status!=='complete'||!(window.PROM&&PROM.isManager&&PROM.isManager()))return '';")
 open(sys.argv[2],'w').write(s)

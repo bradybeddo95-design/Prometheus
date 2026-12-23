@@ -1359,7 +1359,7 @@ async function renderMap(){
     if(!name){tip.hidden=true;return}const m=$('#mw').getBoundingClientRect();tip.textContent=name;tip.hidden=false;tip.style.left=(e.clientX-m.left+14)+'px';tip.style.top=(e.clientY-m.top+14)+'px'});
   svg.addEventListener('pointerleave',()=>{tip.hidden=true});
   svg.onwheel=e=>{e.preventDefault();const r=svg.getBoundingClientRect();zoom(e.deltaY>0?1.2:1/1.2,(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height)};
-  svg.onclick=e=>{if(e.target.closest('[data-pin]')||moved>6)return;const r=svg.getBoundingClientRect();const X=VB.x+(e.clientX-r.left)/r.width*VB.w,Y=VB.y+(e.clientY-r.top)/r.height*VB.h;const hit=hitParcel(X,Y,true);let pl=null;if(hit!=null)for(const [id,i] of planLots())if(i===hit){pl=id;break}
+  svg.onclick=e=>{if(e.target.closest('[data-pin]')||moved>6)return;const r=svg.getBoundingClientRect();const X=VB.x+(e.clientX-r.left)/r.width*VB.w,Y=VB.y+(e.clientY-r.top)/r.height*VB.h;const hit=hitParcel(X,Y,true);let pl=null;if(hit!=null){let bd=1e18;for(const [id,i] of planLots())if(i===hit){const q=S.plans.find(z=>z.id===id),[qx,qy]=P(q.lon,q.lat),dd=(qx-X)**2+(qy-Y)**2;if(pl===null||dd<bd){pl=id;bd=dd}}}
     if(S.multi){if(hit==null)return;if(pl&&pl!==S.multi.plan){toast('That lot is already on another plan');return}const m=S.multi.idx;m.has(hit)?m.delete(hit):m.add(hit);drawParcels();drawPop();return}
     if(PLAN_ONLY){if(pl)location.hash='#plan-'+pl;return}S.sel=null;if(pl){S.sel=pl;S.selP=null}else S.selP=hitParcel(X,Y);drawParcels();drawPins()};
   new ResizeObserver(()=>{if(view()==='map'){const r=svg.getBoundingClientRect();if(r.width){VB.h=VB.w*r.height/r.width;setVB()}}}).observe(svg);
@@ -1424,7 +1424,7 @@ function plblAt(p,s,all){const [px0,py0]=P(p.lon,p.lat),below=[px0,py0+13*s];if(
   if(!mine.length||all.some(([id,i])=>id!==p.id&&mine.includes(i)))return below;
   const mid=l=>{const b=[1e9,1e9,-1e9,-1e9];for(const i of l){const q=PAR.bb[i];b[0]=Math.min(b[0],q[0]);b[1]=Math.min(b[1],q[1]);b[2]=Math.max(b[2],q[2]);b[3]=Math.max(b[3],q[3])}return[(b[0]+b[2])/2,(b[1]+b[3])/2,Math.max(b[2]-b[0],b[3]-b[1])]};
   const on=c=>mine.some(i=>inParcel(i,c[0],c[1]));
-  for(const c of [mid(mine),...mine.map(i=>mid([i]))])if(on(c))return c[2]<14*s?[c[0],c[1]+13*s]:[c[0],c[1]];
+  for(const c of [mid(mine),...mine.map(i=>mid([i]))])if(on(c))return[c[0],c[1]];
   return on([px0,py0])?[px0,py0]:below}
 function drawLabels(){
   const s=px();const g=$('#gLab');if(!g)return;const placed=[];let out='';
@@ -1461,7 +1461,7 @@ function drawPins(){
   const g=$('#gPin');if(!g||!VB)return;if(!PAR){g.innerHTML='';return}const s=px();
   const col={complete:'#0a7d32',fieldchecked:'#0e8a8a',draft:'#e0a100',review:'#7b4fc9',building:'#7a8794',requested:'#7a8794'};
   const on=S.plans.filter(p=>typeof p.lat==='number'&&typeof p.lon==='number');const pp=planParcels();
-  g.innerHTML=on.filter(p=>{if(!pp.has(p.id))return true;const b=PAR.bb[pp.get(p.id)];return Math.max(b[2]-b[0],b[3]-b[1])<14*s}).map(p=>{let [x,y]=P(p.lon,p.lat);if(pp.has(p.id)){const b=PAR.bb[pp.get(p.id)];x=(b[0]+b[2])/2;y=(b[1]+b[3])/2}const r=(S.sel===p.id?9:pp.has(p.id)?5:7)*s;return `<g data-pin="${esc(p.id)}" data-name="${esc(p.name||p.address)}" style="cursor:pointer" role="button" tabindex="0" aria-label="${esc(p.name||p.address)}"><circle cx="${x}" cy="${y}" r="${r+6*s}" fill="transparent"/><circle cx="${x}" cy="${y}" r="${r}" fill="#1469d7" stroke="#fff" stroke-width="${1.5*s}"/></g>`}).join('');
+  g.innerHTML=on.filter(p=>{if(!pp.has(p.id))return true;const b=PAR.bb[pp.get(p.id)];return Math.max(b[2]-b[0],b[3]-b[1])<14*s}).map(p=>{let [x,y]=P(p.lon,p.lat);if(pp.has(p.id)){const b=PAR.bb[pp.get(p.id)];x=(b[0]+b[2])/2;y=(b[1]+b[3])/2}const r=(S.sel===p.id?9:pp.has(p.id)?5:7)*s;return `<g data-pin="${esc(p.id)}" data-name="${esc(p.name||p.address)}" style="cursor:pointer" role="button" tabindex="0" aria-label="${esc(p.name||p.address)}"><circle cx="${x}" cy="${y}" r="${r+6*s}" fill="transparent"/></g>`}).join('');
   g.querySelectorAll('[data-pin]').forEach(el=>{const f=()=>{if(PLAN_ONLY){location.hash='#plan-'+el.dataset.pin;return}S.sel=el.dataset.pin;S.selP=null;drawParcels();drawPins()};el.onclick=e=>{e.stopPropagation();f()};el.onkeydown=e=>{if(e.key==='Enter')f()}});
   const off=S.plans.length-on.length;const u=$('#unl');if(u)u.textContent=off?`${off} plan${off>1?'s are':' is'} not on the map yet. Claude adds the location when it builds the plan.`:'';
   drawPop();
