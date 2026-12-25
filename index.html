@@ -957,8 +957,16 @@ function applyQuick(html,q,done){
   secOrder(doc);try{moves3d(doc,q.moves)}catch(e){console.warn(e)}try{icons3d(doc,q.units,q.walls)}catch(e){console.warn(e)}
   return '<!DOCTYPE html>'+doc.documentElement.outerHTML;
 }
+// Plan pages live in 128 gzip packs (12-24: an artifact version holds at most 512 files). Built by src/pack.py; same FNV-1a hash there.
+const PK_N=128,PKC={};const PK_OFF=false; // GitHub sites: their p.file has no plans/ prefix, so no pack is fetched
+function pkNum(f){let h=2166136261;const b=new TextEncoder().encode(f);for(const c of b){h^=c;h=Math.imul(h,16777619)>>>0}return h%PK_N}
+async function pkGet(n){const r=await fetch('packs/'+String(n).padStart(3,'0')+'.json');if(!r.ok)return null
+  const j=await r.json();if(!j||!j.gz)return j;const u=Uint8Array.from(atob(j.gz),c=>c.charCodeAt(0));return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text())}
+async function packHtml(file){const f=String(file).split('?')[0];if(PK_OFF||!/^plans\/[^/]+\.html$/.test(f))return null;const n=pkNum(f);
+  if(!PKC[n])PKC[n]=pkGet(n).catch(()=>null);const d=await PKC[n];if(!d)delete PKC[n];return d&&typeof d[f]==='string'?d[f]:null}
 async function getHtml(p){
   if(!p.file)return null;
+  if(!S.planHtml[p.file]){const h=await packHtml(p.file);if(h)S.planHtml[p.file]=h}
   if(!S.planHtml[p.file]){try{S.planHtml[p.file]=(await PROM.plan(p.file)).replace('goTo(0,0,0,R*1.3)','goTo(0,0,0,R*1.3*(window.__v3f||1))')}catch{toast('The plan could not be loaded. Check your connection.');return null}}
   return S.planHtml[p.file]||null;
 }
@@ -1138,7 +1146,8 @@ function qzArm(fr,id){
   const viewOnly=false;
   if(!d.getElementById('qzcss')){const st=d.createElement('style');st.id='qzcss';st.textContent='.qzbtn{display:block;margin:4px 0 4px auto;font:700 15px system-ui,sans-serif;padding:8px 14px;border-radius:8px;border:2px solid #0a7d32;background:#fff;color:#0a7d32;cursor:pointer}.qzbg{position:fixed;inset:0;z-index:2490;background:#fff;touch-action:none;overscroll-behavior:none}.qzbg,.qzbg *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}svg.qzon{position:fixed!important;z-index:2495!important;max-width:none!important;max-height:none!important;margin:0!important;outline:none!important;touch-action:none!important;background:#fff}.qzb{position:fixed;top:calc(10px + env(safe-area-inset-top));right:10px;z-index:2510;display:flex;gap:6px}.qzb button{min-width:48px;height:48px;border:1px solid #999;border-radius:24px;background:#fff;color:#111;font:700 20px system-ui,sans-serif;padding:0 14px;box-shadow:0 2px 8px rgba(0,0,0,.2);cursor:pointer}.qzb button.qzd{background:#0a7d32;color:#fff;border-color:#0a7d32;font-size:16px}.qpop{z-index:2600!important}';d.head.append(st)}
   const ps=placeable(d),main=mapSvg(d);
-  ps.filter(sv=>sv===main).forEach(sv=>{const b=d.createElement('button');b.type='button';b.className='qzbtn';b.textContent=S.qe?'⤢ Open map to zoom':'⤢ Open map';
+  // Brady 12-24: in Quick edit every floor layout gets the same open-to-zoom button
+  ps.filter(sv=>sv===main||S.qe).forEach(sv=>{const b=d.createElement('button');b.type='button';b.className='qzbtn';b.textContent=sv===main?(S.qe?'⤢ Open map to zoom':'⤢ Open map'):'⤢ Open layout to zoom';
     b.onclick=e=>{e.preventDefault();e.stopPropagation();qzOpen(fr,id,sv)};sv.before(b);
     if(viewOnly&&sv===main&&!sv._qzTap){sv._qzTap=1;sv.style.cursor='zoom-in';sv.addEventListener('click',e=>{if(sv.classList.contains('qzon')||S.qe&&S.qu||S.te===id)return;e.preventDefault();qzOpen(fr,id,sv)})}});
   if(S.qz&&S.qz.id===id&&!d.querySelector('svg.qzon')){const sv=ps[S.qz.i];if(sv)qzOpen(fr,id,sv,S.qz)}
