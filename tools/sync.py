@@ -111,6 +111,13 @@ def init():
     json.dump({'v':1,'salt':b64(salt),'crew':b64(seal(kek,json.dumps({'dk':b64(dk)}).encode()))},open(REPO+'/data/keys.json','w'),indent=1)
     json.dump({'editors':[]},open(REPO+'/data/editors.json','w'),indent=1); print('words',len(words),'keys written')
 
+# A plan page may link to another plan's Claude page, which crews can't open: point it at that plan here, or keep only its words.
+SITE='https://bradybeddo95-design.github.io/Prometheus/'
+PLINK=re.compile(r'<a [^>]*href="https://claude\.ai/[^"]*?/([^/"]+)/?"[^>]*>(.*?)</a>',re.S)
+def site_link(m,P):
+    i=next((i for i,(p,_) in P.items() if str(p.get('link','')).rstrip('/').endswith('/'+m[1]) and p.get('status') in SHOW),None)
+    return f'<a href="{SITE}#plan-{i}" target="_top">{m[2]}</a>' if i else m[2]
+
 def run(o):
     dk=base64.b64decode(json.load(open(KEYF))['dk']); rep={}
     if o.push:
@@ -124,7 +131,7 @@ def run(o):
         if p.get('status') not in SHOW: continue
         src=f"{APP}/{p.get('file') or ''}"
         if not p.get('file') or not os.path.isfile(src): miss.append(i); continue
-        html,nc=PAGE.subn(lambda m:m[1]+HIDE,open(src,encoding='utf-8').read()); html=html.encode()
+        html,nc=PAGE.subn(lambda m:m[1]+HIDE,open(src,encoding='utf-8').read()); html=PLINK.sub(lambda m:site_link(m,P),html).encode()
         if nc: codes.append(i)
         sha=hashlib.sha256(html).hexdigest(); rel='p/'+hmac.new(dk,i.encode(),'sha256').hexdigest()[:20]+'.bin'
         files[rel]=sha
