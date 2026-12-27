@@ -64,7 +64,7 @@ function redact(o){
   const own=Object.keys(o).filter(k=>!SKIP.has(k)),hit=SENS.test(own.map(k=>typeof o[k]==='string'||typeof o[k]==='number'&&k==='t'?String(o[k]).replace(/<[^>]*>/g,''):'').join(' ')),r={...o};
   for(const k of own)r[k]=typeof o[k]==='string'?(hit?mask(o[k]):o[k]):redact(o[k]);
   return r}
-const redactLive=l=>({...l,field:Object.fromEntries(Object.entries(l.field||{}).map(([i,f])=>[i,redact(f)])),changes:Object.fromEntries(Object.entries(l.changes||{}).filter(([,f])=>f.src!=='crew').map(([i,f])=>[i,redact(f)]))});
+const redactLive=({done,...l})=>({...l,field:Object.fromEntries(Object.entries(l.field||{}).map(([i,f])=>[i,redact(f)])),changes:Object.fromEntries(Object.entries(l.changes||{}).filter(([,f])=>f.src!=='crew').map(([i,f])=>[i,redact(f)]))});
 const LIVE='data/live.json';
 async function readLive(bytes){const c=JSON.parse(dec.decode(bytes));return JSON.parse(await openText(K||O,unb64(K?c.full:c.pub)))}
 async function packLive(l){return enc.encode(JSON.stringify({v:1,full:b64(await sealText(K,JSON.stringify(l))),pub:b64(await sealText(O,JSON.stringify(redactLive(l))))}))}
@@ -95,7 +95,11 @@ async function collect(){if(!isMgr())return;const x=await loadInbox();if(!x.url|
     pending.push({c:'changes',id:q.id,op:'set',d:{plan:String(q.plan).slice(0,80),text:String(q.text).slice(0,2000),by:String(q.name).slice(0,80),created:String(q.at).slice(0,30),src:'crew',status:'new',scope:'plan'}})}
   put(PEND,pending.length?pending:null);notify();await flush();if(ids.length)await mail({action:'taken',key,ids})}
 const openAsks=()=>Object.entries(cols().changes).filter(([,c])=>c.status!=='done').sort((a,b)=>String(a[1].created).localeCompare(String(b[1].created)));
-function badge(){const b=$('pacc');if(!b||!isMgr())return;const n=openAsks().filter(([,c])=>c.status==='new').length;b.textContent='Manager'+(n?' ('+n+')':'');b.setAttribute('aria-label','Manager'+(n?', '+n+' new change request'+(n>1?'s':''):''))}
+/* field checks finished by an editor (Brady 12-26): live.done keeps one note per plan until the manager acknowledges it. It is
+   separate from live.status, which the sync empties once the Claude app has the new status. */
+const newDone=()=>{const l=apply(clone(live),pending),P=cols().plans;return Object.entries(l.done||{}).filter(([id,x])=>!x.ack&&P[id]&&P[id].status==='complete').sort((a,b)=>String(b[1].at).localeCompare(String(a[1].at)))};
+function badge(){const b=$('pacc');if(!b||!isMgr())return;const q=openAsks().filter(([,c])=>c.status==='new').length,f=newDone().length,n=q+f;b.textContent='Manager'+(n?' ('+n+')':'');
+  b.setAttribute('aria-label',['Manager',f&&f+' completed plan'+(f>1?'s':'')+' to acknowledge',q&&q+' new change request'+(q>1?'s':'')].filter(Boolean).join(', '))}
 
 /* saving: read the newest shared file, replay this device's edits on it, write it back; retry if someone else saved first */
 let chain=Promise.resolve();
@@ -109,8 +113,9 @@ async function doFlush(){if(!pending.length||!isEd())return;let st=0;
 async function write(c,id,op,d){
   if(!isEd())throw err('permission-denied','View only');
   if(c==='plans'){if(op!=='update')throw err('permission-denied');const s={};for(const k of ['status','completedAt','fieldCheckedAt','fieldCheckedByName','updatedAt','updatedBy'])if(d[k]!==undefined)s[k]=d[k];
-    if(!s.status)throw err('permission-denied');if(s.status!=='complete')s.status='draft';c='status';op='set';d=s}
-  else if(c!=='field'&&c!=='changes')throw err('permission-denied');
+    if(!s.status)throw err('permission-denied');if(s.status!=='complete')s.status='draft';c='status';op='set';d=s;
+    pending.push(s.status==='complete'&&!isMgr()?{c:'done',id,op:'set',d:{by:ses.name,at:s.completedAt||new Date().toISOString()}}:{c:'done',id,op:'delete'})}
+  else if(c!=='field'&&c!=='changes'&&!(c==='done'&&isMgr()))throw err('permission-denied');
   let b;if(c==='field'){const cur=(cols().field||{})[id];if(op==='update')d={...cur,...d};if(op!=='delete'){op='merge';b=clone(cur)}}
   pending.push({c,id,op,b,d:d===undefined?undefined:clone(d)});put(PEND,pending);notify();
   try{await flush()}catch(e){note('Not shared yet: '+(e.message||e.code)+'. Your edit is kept on this device and will be sent when the connection is back.');throw e}note('')}
@@ -181,9 +186,11 @@ async function people(){
   try{E=await editorsFile();const mk=unb64(ses.kek);for(const e of E.j.editors){let o={};try{o=e.id===ses.id?{name:ses.name+' (you)',role:'manager'}:JSON.parse(dec.decode(await open(await aes(mk),unb64(e.meta))))}catch{o={name:'Another manager'}}rows.push({e,o})}}
   catch(x){dlg('<h2 id="pdt">Editors</h2><p>Couldn’t load the list: '+esc(x.message)+'</p><p class="acts">'+X+'</p>');return}
   const asks=openAsks(),day=t=>{const x=new Date(t);return isNaN(x)?'':x.toLocaleDateString([],{month:'short',day:'numeric'})};
-  const reqs='<h2 id="pdt">Change requests</h2>'+(asks.length?asks.map(([id,c])=>{const p=((plansDoc||{}).plans||{})[c.plan]||{},nw=c.status==='new';
+  const reqs='<h2 style="margin-top:20px">Change requests</h2>'+(asks.length?asks.map(([id,c])=>{const p=((plansDoc||{}).plans||{})[c.plan]||{},nw=c.status==='new';
     return '<div class="chg" style="margin-bottom:10px"><p style="margin:0"><a href="#plan-'+esc(c.plan)+'" data-go><b>'+esc(p.address||c.plan)+'</b></a></p><p style="margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere">'+esc(c.text)+'</p><p class="small mut" style="margin:0">'+esc([c.by,day(c.created)].filter(Boolean).join(' · '))+(nw?'':' · goes to the Claude app at the next update')+'</p><p class="acts" style="margin:8px 0 0">'+(nw?'<button type="button" class="btn sm pri" data-ok="'+esc(id)+'">Approve</button><button type="button" class="btn sm" data-no="'+esc(id)+'">Dismiss</button>':'<button type="button" class="btn sm" data-no="'+esc(id)+'">Mark done</button>')+'</p></div>'}).join(''):'<p>No open requests.</p>')+(inbox&&inbox.url?'':'<p class="small mut">Requests from people without a code will show here once the mailbox is set up.</p>');
-  const d=dlg(reqs+'<h2 style="margin-top:20px">Editors</h2><p>Editors can save quick edits and finish field checks. Everyone else can only view. Gate and lockbox codes show only to people who are signed in.</p>'+
+  const fin=newDone(),done='<h2 id="pdt">Completed by editors</h2>'+(fin.length?fin.map(([id,x])=>{const p=((plansDoc||{}).plans||{})[id]||{};
+    return '<div class="chg" style="margin-bottom:10px"><p style="margin:0"><a href="#plan-'+esc(id)+'" data-go><b>'+esc(p.address||id)+'</b></a>'+(p.name&&p.name!==p.address?' '+esc(p.name):'')+'</p><p class="small mut" style="margin:4px 0 0">Marked complete by '+esc([x.by,day(x.at)].filter(Boolean).join(' · '))+'</p><p class="acts" style="margin:8px 0 0"><button type="button" class="btn sm pri" data-ack="'+esc(id)+'">Acknowledge</button></p></div>'}).join(''):'<p>Nothing new to acknowledge.</p>');
+  const d=dlg(done+reqs+'<h2 style="margin-top:20px">Editors</h2><p>Editors can save quick edits and finish field checks. Everyone else can only view. Gate and lockbox codes show only to people who are signed in.</p>'+
     rows.map((r,i)=>'<div class="chg" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>'+esc(r.o.name)+'</b>'+(r.e.id===ses.id||!r.e.meta?'':'<button type="button" class="btn sm" data-rm="'+i+'">Remove</button>')+'</div>').join('')+
     '<form id="paf" style="margin-top:12px"><label for="pan">Add an editor (first and last name)</label><input id="pan" required autocomplete="off" '+FLD+'><p class="acts" style="margin-top:8px"><button class="btn pri">Create code</button></p></form>'+
     '<details style="margin-top:12px"><summary>Replace the GitHub key</summary><p class="small">Do this when the key expires, or after removing someone who should lose access for good. Editor codes stay the same.</p><form id="prf"><input type="password" id="prt" aria-label="New GitHub key" required autocomplete="off" placeholder="github_pat_…" '+FLD+'><p class="acts" style="margin-top:8px"><button class="btn">Replace key</button></p></form></details>'+
@@ -192,6 +199,7 @@ async function people(){
   $('pso').onclick=signOut;
   d.querySelectorAll('[data-go]').forEach(a=>a.addEventListener('click',()=>{d.innerHTML=''}));
   const setAsk=(id,status)=>run(async()=>{const c=cols().changes[id];await write('changes',id,'set',{...c,status,...(status==='done'?{doneAt:new Date().toISOString()}:{})});people()});
+  d.querySelectorAll('[data-ack]').forEach(b=>b.onclick=()=>{b.disabled=true;run(async()=>{const id=b.dataset.ack,x=(live.done||{})[id]||{};await write('done',id,'set',{...x,ack:new Date().toISOString(),ackBy:ses.name});people()}).then(()=>b.disabled=false)});
   d.querySelectorAll('[data-ok]').forEach(b=>b.onclick=()=>setAsk(b.dataset.ok,'open'));d.querySelectorAll('[data-no]').forEach(b=>b.onclick=()=>setAsk(b.dataset.no,'done'));
   $('paf').onsubmit=e=>{e.preventDefault();run(async()=>{const name=$('pan').value.trim(),code=newCode(),raw=await kek(code,(await file('data/keys.json','json')).salt);
     E.j.editors.push({id:b64(rnd(9)),box:await sealBox(raw,{dk:ses.dk,token:ses.token,name,role:'editor'}),meta:await sealBox(unb64(ses.kek),{name,kek:b64(raw)})});

@@ -43,7 +43,7 @@ def redact(o):
     own=[k for k in o if k not in SKIP]
     hit=SENS.search(' '.join(notag(o[k]) if isinstance(o[k],str) else '' for k in own))
     return {k:v if k in SKIP else (mask(v) if hit else v) if isinstance(v,str) else redact(v) for k,v in o.items()}
-def redact_live(l): return {**l,'field':{i:redact(f) for i,f in l['field'].items()},'changes':{i:redact(f) for i,f in l['changes'].items() if f.get('src')!='crew'}}
+def redact_live(l): return {**{k:v for k,v in l.items() if k!='done'},'field':{i:redact(f) for i,f in l['field'].items()},'changes':{i:redact(f) for i,f in l['changes'].items() if f.get('src')!='crew'}}
 def redact_plan(p): return {**p,**{k:redact(p[k]) for k in ('name','occupancy','quick') if k in p}}
 def opened(k,s): return json.loads(gzip.decompress(unseal(k,base64.b64decode(s))))
 def rd_live(dk):
@@ -189,7 +189,8 @@ def run(o):
     if os.path.exists(REPO+'/data/live.bin'):
         if os.path.exists(REPO+'/data/live.json'): rep['stray_live_bin']='an old copy of the page saved edits to data/live.bin: merge them by hand, then delete it'
         else: os.remove(REPO+'/data/live.bin')
-    wr_live(dk,ok,{'field':nf,'changes':nc,'status':ns}); wr('data/base.bin',dk,nb)
+    fin={i:x for i,x in (live.get('done') or {}).items() if i in plans}      # editors' finished field checks, for the manager to acknowledge
+    wr_live(dk,ok,{'field':nf,'changes':nc,'status':ns,'done':fin}); wr('data/base.bin',dk,nb)
     # ---- app shell
     for f in STATIC:
         if os.path.exists(f'{APP}/{f}'): shutil.copyfile(f'{APP}/{f}',f'{REPO}/{f}')
