@@ -20,7 +20,7 @@ ver=hashlib.sha256(open(os.path.join(here,'..','store.js'),'rb').read()).hexdige
 rep('<head>\n','<head><meta name="robots" content="noindex,nofollow">\n<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png"><link rel="icon" type="image/svg+xml" href="icon.svg"><link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png"><link rel="manifest" href="manifest.webmanifest"><meta name="apple-mobile-web-app-title" content="Prometheus">\n')
 sub(r'<title>.*?</title>','<title>Prometheus</title>')
 rep('initial-scale=1">\n<title>','initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#46729e" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#2c4a68" media="(prefers-color-scheme: dark)">\n<title>')
-rep('<h1>District 6 Pre-Fire Plans</h1><div class="hsub">The Promethean Gift</div>','<h1>District 6 Pre-plans</h1><div class="hsub">The Promethean Gift</div>')
+rep('<h1>District 6 <span class="nw">Pre-Fire Plans</span></h1><div class="hsub">The Promethean Gift</div>','<h1>District 6 <span class="nw">Pre-plans</span></h1><div class="hsub">The Promethean Gift</div>')
 rep('<body>\n<header class="top">',f'<body>\n<script src="store.js?v={ver}"></script>\n<header class="top">')
 CSS='''
 .top{padding-top:calc(18px + env(safe-area-inset-top,0px))}.hbtns{white-space:nowrap}
@@ -174,7 +174,7 @@ NR="const R=e.pointerType==='touch'?30:20,X=e.clientX"
 if NR in s: rep(NR,"const _r=sv.getBoundingClientRect(),R=Math.min(e.pointerType==='touch'?30:20,Math.max(7,Math.min(_r.width,_r.height)*.1)),X=e.clientX")
 # Disseminated check boxes: only the manager sees them (Brady 12-22)
 rep("function dissem(p){if(p.status!=='complete')return '';","function dissem(p){if(p.status!=='complete'||!(window.PROM&&PROM.isManager&&PROM.isManager()))return '';")
-# Phone banner: logo, title and the wide "Manager (2)" button have to share one row (12-27)
-i=s.index('</style>');s=s[:i]+'@media (max-width:520px){.top .row{gap:8px;align-items:center}.top .brand{gap:8px}.top .fd6l{width:42px;height:42px}.top h1{font-size:21px;line-height:1.1}.top .hsub{white-space:nowrap;font-size:12px}.top .row button{padding-left:11px;padding-right:11px;font-size:14px}}\n'+s[i:]
+# Phone banner (Brady 12-27, logo big enough to see its detail): the logo and title get the whole row, and Edit/Manager and Day move down beside the tabs. Goes after the app's own phone sizes.
+i=s.index('</style>');s=s[:i]+'@media (max-width:600px){header.top{position:relative}header.top .brand{gap:14px}header.top .fd6l{width:92px;height:92px;margin:0 0 4px}header.top .brand h1{font-size:27px!important;line-height:1.05}header.top .hsub{font-size:14px!important;white-space:nowrap}header.top .hbtns{position:absolute;right:16px;bottom:3px;gap:6px}header.top .hbtns button{min-height:40px!important;padding:4px 11px!important;font-size:14px!important}}\n'+s[i:]
 open(sys.argv[2],'w').write(s)
 print('index ok',len(s))
