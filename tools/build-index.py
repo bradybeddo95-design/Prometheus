@@ -174,5 +174,7 @@ NR="const R=e.pointerType==='touch'?30:20,X=e.clientX"
 if NR in s: rep(NR,"const _r=sv.getBoundingClientRect(),R=Math.min(e.pointerType==='touch'?30:20,Math.max(7,Math.min(_r.width,_r.height)*.1)),X=e.clientX")
 # Disseminated check boxes: only the manager sees them (Brady 12-22)
 rep("function dissem(p){if(p.status!=='complete')return '';","function dissem(p){if(p.status!=='complete'||!(window.PROM&&PROM.isManager&&PROM.isManager()))return '';")
+# Phone banner: logo, title and the wide "Manager (2)" button have to share one row (12-27)
+i=s.index('</style>');s=s[:i]+'@media (max-width:520px){.top .row{gap:8px;align-items:center}.top .brand{gap:8px}.top .fd6l{width:42px;height:42px}.top h1{font-size:21px;line-height:1.1}.top .hsub{white-space:nowrap;font-size:12px}.top .row button{padding-left:11px;padding-right:11px;font-size:14px}}\n'+s[i:]
 open(sys.argv[2],'w').write(s)
 print('index ok',len(s))
