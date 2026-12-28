@@ -124,7 +124,7 @@ function meTap(){
     e=>{if(ME&&e.code!==1)return;meStop();drawMe();toast(e.code===1?'Location is blocked. Allow it for this site in your browser settings.':'Your location could not be found. Try again outside.')},
     {enableHighAccuracy:true,maximumAge:5000,timeout:20000});drawMe()}""")
 rep("$('#zf').onclick=()=>{fit();setVB()};","$('#zf').onclick=()=>{fit();setVB()};$('#zme').onclick=meTap;drawMe();")
-rep("const z=pz();$('#pzr').textContent=","const z=pz(),e=$('#pzr');if(e)e.textContent=")
+if "el=$('#pzr');if(el)" not in s: rep("const z=pz();$('#pzr').textContent=","const z=pz(),e=$('#pzr');if(e)e.textContent=")
 # Request a change for view-only crews (Brady 12-22): nothing can be saved without an editor code, so they send it from their own phone
 rep("on('#chb',()=>openChange(p));","on('#chb',()=>S.admin===true?openChange(p):askChange(p));")
 rep("function openChange(p){",r"""function askChange(p){
@@ -178,5 +178,13 @@ if NR in s: rep(NR,"const _r=sv.getBoundingClientRect(),R=Math.min(e.pointerType
 rep("function dissem(p){if(p.status!=='complete')return '';","function dissem(p){if(p.status!=='complete'||!(window.PROM&&PROM.isManager&&PROM.isManager()))return '';")
 # Phone banner (Brady 12-27, logo big enough to see its detail): the logo and title get the whole row, and Edit/Manager and Day move down beside the tabs. Goes after the app's own phone sizes.
 i=s.index('</style>');s=s[:i]+'@media (max-width:600px){header.top{position:relative}header.top .brand{gap:14px}header.top .fd6l{width:92px;height:92px;margin:0 0 4px}header.top .brand h1{font-size:27px!important;line-height:1.05}header.top .hsub{font-size:14px!important;white-space:nowrap}header.top .hbtns{position:absolute;right:16px;bottom:3px;gap:6px}header.top .hbtns button{min-height:40px!important;padding:4px 11px!important;font-size:14px!important}}\n'+s[i:]
+# "Tap to draw lines / Done" bar: the plan's frame is as tall as the whole plan, so a bar fixed inside it lands off screen; it belongs to the page (12-28)
+LB="d.querySelectorAll('.qdonebar').forEach(b=>b.remove());const bar=d.createElement('div');"
+if LB in s:
+    rep(LB,"document.querySelectorAll('.qdonebar').forEach(b=>b.remove());const bar=document.createElement('div');")
+    rep("</span><button type=\"button\">Done</button>';d.body.append(bar);","</span><button type=\"button\">Done</button>';document.getElementById('main').append(bar);")
+    i=s.index('</style>');s=s[:i]+".qdonebar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:2700;display:flex;gap:10px;align-items:center;white-space:nowrap;background:#fff;color:#111;border:2px solid #0a7d32;border-radius:10px;padding:8px 10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:600 15px system-ui,sans-serif}.qdonebar button{font:700 15px system-ui,sans-serif;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid #0a7d32;background:#0a7d32;color:#fff}\n"+s[i:]
+# Phone: the Quick edit bar on one row, so it covers less of the plan (12-28)
+i=s.index('</style>');s=s[:i]+'@media (max-width:600px){.tebar>div:first-child{display:none}.tebar .acts{flex-wrap:nowrap;justify-content:space-between;width:100%;gap:5px}.tebar .acts .btn{padding:0 9px;min-height:44px;font-size:14px;white-space:nowrap;flex:0 1 auto}}\n'+s[i:]
 open(sys.argv[2],'w').write(s)
 print('index ok',len(s))
