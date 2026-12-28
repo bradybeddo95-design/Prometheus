@@ -38,7 +38,8 @@ const listeners=[];
 const isEd=()=>!!(ses&&ses.token),isMgr=()=>isEd()&&ses.role==='manager';
 /* GitHub's website now and then fails one request: try up to 3 times */
 async function get3(url,opt){let r,e;for(let i=0;i<3;i++){if(i)await new Promise(f=>setTimeout(f,600*i));try{r=await fetch(url,opt);e=null;if(r.ok)return r}catch(x){e=x}}if(e)throw e;return r}
-async function file(path,type){const r=await get3(path+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw err('read-failed',path+' answered '+r.status);return type==='json'?r.json():r.arrayBuffer()}
+let savedAt=0;   // set when sw.js answered from the saved copy because there was no signal
+async function file(path,type){const r=await get3(path+'?t='+Date.now(),{cache:'no-store'});if(path!=='data/keys.json')savedAt=r.headers.get('x-offline')?+r.headers.get('x-saved')||1:0;if(!r.ok)throw err('read-failed',path+' answered '+r.status);return type==='json'?r.json():r.arrayBuffer()}
 async function api(path,opt={}){return fetch(API+path,{...opt,cache:'no-store',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+ses.token,...(opt.body?{'Content-Type':'application/json'}:{})}})}
 async function apiFile(path){const r=await api('/contents/'+path+'?ref='+GH.branch+'&t='+Date.now());if(r.status===404)return{sha:undefined,bytes:null};if(!r.ok)throw err(r.status===401?'bad-key':'read-failed','GitHub answered '+r.status);
   const j=await r.json();if(j.encoding==='base64'&&j.content)return{sha:j.sha,bytes:unb64(j.content)};
@@ -79,7 +80,8 @@ async function load(){
   plansDoc=JSON.parse(await openText(K||O,await file(K?'data/plans.bin':'data/pub.bin')));
   let lb=null;if(isEd()){try{lb=(await apiFile(LIVE)).bytes}catch(e){if(e.code==='bad-key')note('Your editor access stopped working. Ask the plan manager for a new code.');}}
   if(!lb)lb=await file(LIVE);
-  live=await readLive(lb);loaded=true;notify()}
+  live=await readLive(lb);loaded=true;offline=!!savedAt;notify();
+  if(window.promOffline)promOffline({offline,saved:savedAt,files:Object.values(plansDoc.plans||{}).map(p=>p.file).filter(Boolean)})}
 
 /* change requests from people without a code (Brady 12-22): they go to a small mailbox script in the manager's Google account
    (tools/mailbox.gs). data/inbox.json holds its address and, sealed, the key that reads it. The manager's page picks them up,
@@ -118,7 +120,9 @@ async function write(c,id,op,d){
   else if(c!=='field'&&c!=='changes'&&!(c==='done'&&isMgr()))throw err('permission-denied');
   let b;if(c==='field'){const cur=(cols().field||{})[id];if(op==='update')d={...cur,...d};if(op!=='delete'){op='merge';b=clone(cur)}}
   pending.push({c,id,op,b,d:d===undefined?undefined:clone(d)});put(PEND,pending);notify();
-  try{await flush()}catch(e){note('Not shared yet: '+(e.message||e.code)+'. Your edit is kept on this device and will be sent when the connection is back.');throw e}note('')}
+  try{await flush()}catch(e){
+    if(!e.code&&e instanceof TypeError){note('No signal. Your edits are kept on this device and will be sent when the connection is back.');return}   // fetch itself failed: the edit counts as saved here
+    note('Not shared yet: '+(e.message||e.code)+'. Your edit is kept on this device and will be sent when the connection is back.');throw e}note('')}
 function collection(name){return{
   onSnapshot(cb,onErr){if(name==='requests'){ready.then(()=>isEd()?cb({docs:[],metadata:{fromCache:false}}):onErr&&onErr(err('permission-denied')));return()=>{}}
     const l={name,cb};listeners.push(l);if(loaded)setTimeout(notify,0);return()=>{const i=listeners.indexOf(l);if(i>=0)listeners.splice(i,1)}},
@@ -150,8 +154,9 @@ function signOut(){put(SES,null);put(PEND,null);location.reload()}
     if(pending.length)flush().catch(()=>{})}
   document.documentElement.classList.toggle('editor',isEd());
   unlocked();note('');button();badge();loadInbox();collect().catch(()=>{});
-  setInterval(()=>{if(document.visibilityState==='visible'&&!pending.length)load().then(collect).catch(()=>{})},isEd()?60000:120000);
-  addEventListener('online',()=>{if(pending.length)flush().then(()=>note(''),()=>{})})
+  setInterval(()=>{if(document.visibilityState==='visible'&&pending.length&&isEd()){flush().then(()=>note(''),()=>{});return}
+    if(document.visibilityState==='visible'&&!pending.length)load().then(collect).catch(()=>{})},isEd()?60000:120000);
+  addEventListener('online',()=>{(pending.length&&isEd()?flush().then(()=>note('')):Promise.resolve()).then(load).catch(()=>{})})
 })();
 
 /* ---------- account dialog: sign out, editors (manager) ---------- */

@@ -140,7 +140,9 @@ rep("function openChange(p){",r"""function askChange(p){
 function openChange(p){""")
 # 3D on phones (Brady 12-22): view3d.js opens it cleanly from an opened or zoomed map
 v3=hashlib.sha256(open(os.path.join(here,'..','view3d.js'),'rb').read()).hexdigest()[:10]
-rep(f'<script src="store.js?v={ver}"></script>',f'<script src="store.js?v={ver}"></script><script src="view3d.js?v={v3}"></script>')
+vo=hashlib.sha256(open(os.path.join(here,'..','offline.js'),'rb').read()).hexdigest()[:10]
+rep(f'<script src="store.js?v={ver}"></script>',f'<script src="offline.js?v={vo}"></script><script src="store.js?v={ver}"></script><script src="view3d.js?v={v3}"></script>')
+rep('</style>\n<script>try{const t=localStorage','#offs{font-size:14px;color:var(--mut);padding:8px 16px 0;max-width:1100px;margin:0 auto}#offs.off{color:#111;background:#ffd24d;font-weight:700;padding:8px 16px;max-width:none}\n</style>\n<script>try{const t=localStorage')
 rep("jumpBar(fr);armPinch(fr);","jumpBar(fr);armPinch(fr);arm3d(fr,id,{S,qzOpen,placeable,view,render:renderPlan});")
 rep("  shown=sig;\n","  {const f0=$('#fr');if(f0&&f0._v3on&&f0._v3on()&&shown0===id){f0._v3later=1;return}}   // someone else's edit arrived: redraw after 3D closes\n  shown=sig;shown0=id;\n")
 rep("let shown='';","let shown='',shown0='';")

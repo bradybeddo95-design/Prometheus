@@ -44,7 +44,7 @@ def redact(o):
     hit=SENS.search(' '.join(notag(o[k]) if isinstance(o[k],str) else '' for k in own))
     return {k:v if k in SKIP else (mask(v) if hit else v) if isinstance(v,str) else redact(v) for k,v in o.items()}
 def redact_live(l): return {**{k:v for k,v in l.items() if k!='done'},'field':{i:redact(f) for i,f in l['field'].items()},'changes':{i:redact(f) for i,f in l['changes'].items() if f.get('src')!='crew'}}
-def redact_plan(p): return {**p,**{k:redact(p[k]) for k in ('name','occupancy','quick') if k in p}}
+def redact_plan(p): return {**p,**{k:redact(p[k]) for k in ('name','occupancy','quick','rk') if k in p}}
 def opened(k,s): return json.loads(gzip.decompress(unseal(k,base64.b64decode(s))))
 def rd_live(dk):
     p=REPO+'/data/live.json'
@@ -125,6 +125,12 @@ def run(o):
     ok=open_key()
     P,F,C,E=(docs(f) for f in (o.plans,o.field,o.changes,o.existing))
     old=rd('data/plans.bin',dk,{'plans':{},'files':{}}); live=rd_live(dk); base=rd('data/base.bin',dk,{'field':{},'changes':{},'status':{}})
+    # ---- approved plans are locked before anything else can redraw them; risk and unknown facts drive the field-check list
+    TOOL=PF+'/prefire-plans/src/'
+    r=subprocess.run([sys.executable,'-I',TOOL+'lock-approved.py',o.plans],capture_output=True,text=True); rep['locks']=(r.stdout or r.stderr).strip()[-300:]
+    rf=o.work.rstrip('/')+'-risk.json'; r=subprocess.run([sys.executable,'-I',TOOL+'risk-rank.py',o.plans,o.field,'--out',rf],capture_output=True,text=True)
+    RISK=json.load(open(rf))['plans'] if r.returncode==0 and os.path.exists(rf) else {}
+    if not RISK: rep['no_risk']=(r.stderr or r.stdout).strip()[-300:]
     # ---- plans
     plans,files,miss,codes={}, {}, [], []; exist={}
     for i,(p,_) in sorted(P.items()):
@@ -139,6 +145,7 @@ def run(o):
             os.makedirs(REPO+'/p',exist_ok=True); open(f'{REPO}/{rel}','wb').write(seal(ok,gzip.compress(html,9)))
         q={k:p[k] for k in ('address','city','name','occupancy','parcel','parcels','lat','lon','completedAt','fieldCheckedAt','fieldCheckedByName','draftAt','updatedAt','quick','dissem') if p.get(k) is not None}
         q.update(status=SHOW[p['status']],file=f'{rel}?v={sha[:10]}')
+        if i in RISK: q['rk']={**{k:RISK[i][k] for k in ('s','l','w')},'f':[PAGE.sub(lambda m:m[1]+HIDE,t) for t in RISK[i].get('f',[])]}
         if p.get('updatedBy') in NAMES: q['updatedBy']=NAMES[p['updatedBy']]
         plans[i]=q
         for l in {str(x) for x in [p.get('parcel'),*(p.get('parcels') or [])] if x}:
