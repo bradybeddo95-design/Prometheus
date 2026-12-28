@@ -184,5 +184,8 @@ if LB in s:
     rep(LB,"document.querySelectorAll('.qdonebar').forEach(b=>b.remove());const bar=document.createElement('div');")
     rep("</span><button type=\"button\">Done</button>';d.body.append(bar);","</span><button type=\"button\">Done</button>';document.getElementById('main').append(bar);")
     i=s.index('</style>');s=s[:i]+".qdonebar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:2700;display:flex;gap:10px;align-items:center;white-space:nowrap;background:#fff;color:#111;border:2px solid #0a7d32;border-radius:10px;padding:8px 10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:600 15px system-ui,sans-serif}.qdonebar button{font:700 15px system-ui,sans-serif;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid #0a7d32;background:#0a7d32;color:#fff}\n"+s[i:]
+# No "Replaces old D6 plan" mark on a plan's page either (Brady 12-28); the records stay
+RP="${repOld(p)?'<div style=\"margin-top:4px\">'+REPCK+'</div>':''}"
+if RP in s: rep(RP,'')
 open(sys.argv[2],'w').write(s)
 print('index ok',len(s))
