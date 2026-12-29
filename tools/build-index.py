@@ -101,7 +101,7 @@ function mapSearch(){
 # lot popup: no request, combine or remove tools here
 sub(r"`<a class=\"btn pri sm\" style=\"display:inline-flex;align-items:center;text-decoration:none\" href=\"#plan-\$\{esc\(pl\.id\)\}\">Open plan</a>`:gone\?.*?Remove as target hazard</button>`","`<a class=\"btn pri sm\" style=\"display:inline-flex;align-items:center;text-decoration:none\" href=\"#plan-${esc(pl.id)}\">Open plan</a>`:'<b>No pre-fire plan</b>'")
 rep("const gone=!pl&&S.rm&&S.rm[String(pid)];","const gone=false;")
-rep('${!pl&&!gone&&S.ex&&S.ex[String(pid)]?',"${false?")
+if '${!pl&&!gone&&S.ex&&S.ex[String(pid)]?' in s: rep('${!pl&&!gone&&S.ex&&S.ex[String(pid)]?',"${false?")  # the app dropped this line 12-28
 rep('<button class="btn sm" id="addl">Add or remove lots</button>','')
 # my location (Brady 12-21): the position stays on the device
 rep('<g id="gPin"></g></svg>','<g id="gPin"></g><g id="gMe" pointer-events="none"></g></svg>')
