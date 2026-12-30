@@ -21,6 +21,15 @@ b64=lambda b:base64.b64encode(b).decode()
 whole=lambda o:int(o) if isinstance(o,float) and o.is_integer() else {k:whole(v) for k,v in o.items()} if isinstance(o,dict) else [whole(v) for v in o] if isinstance(o,list) else o
 J=lambda o:json.dumps(whole(o),sort_keys=True,ensure_ascii=False)
 norm=lambda c:re.sub(r'[^a-z0-9]','',c.lower())
+def extra_lots():
+    """append the lots in tools/extra-lots.json that the app's parcel files lack"""
+    f=REPO+'/tools/extra-lots.json'
+    if not os.path.exists(f): return
+    t=open(REPO+'/parcels.txt').read().rstrip('\n');info=json.load(open(REPO+'/parcel-info.json'));have={str(v[0]) for v in info.values() if v};n=len([l for l in t.split('\n')[1:] if l])
+    for a,x in json.load(open(f)).items():
+        if a in have: continue
+        t+='\n'+x['line'];info[str(n)]=[a,'','','',0,0,0,0];n+=1
+    open(REPO+'/parcels.txt','w').write(t);open(REPO+'/parcel-info.json','w').write(json.dumps(info,separators=(',',':'),ensure_ascii=False))
 def seal(k,b): iv=secrets.token_bytes(12); return iv+AESGCM(k).encrypt(iv,b,None)
 def unseal(k,b): return AESGCM(k).decrypt(b[:12],b[12:],None)
 def rd(rel,k,default):
@@ -204,6 +213,7 @@ def run(o):
     # ---- app shell
     for f in STATIC:
         if os.path.exists(f'{APP}/{f}'): shutil.copyfile(f'{APP}/{f}',f'{REPO}/{f}')
+    extra_lots()
     tmp=REPO+'/.index.tmp'; r=subprocess.run([sys.executable,'-I',REPO+'/tools/build-index.py',APP+'/index.html',tmp],capture_output=True,text=True)
     if r.returncode==0: os.replace(tmp,REPO+'/index.html')
     else: rep['page_not_updated']=(r.stderr or r.stdout).strip()[:400]
