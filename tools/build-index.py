@@ -200,5 +200,32 @@ function mirrorSvgs(d){""")
     rep("cl=(v,a,w)=>w?Math.min(a+w,Math.max(a,v)):v;","cl=(v,a,w,e)=>w>2*hw+(e||0)?Math.min(a+w-hw-(e||0),Math.max(a+hw,v)):v;")
     rep("vbL.x,vbL.width)","vbL.x,vbL.width,u.i==='fdc'?f2*2.8*(u.z||1):0)")  # the word FDC sits to the right of its icon
     rep("tg2=turnG(o.sv);let g2=","tg2=turnG(o.sv);if(units.some(w=>w.i===u.i&&w.m!=null&&placeable(d)[w.m]===o.sv&&Math.hypot(w.x-lx,w.y-ly)<f2*2.5))return;let g2=")
+# Plan addresses on the map: only when zoomed in farther, and only where the words fit inside the plan's own lot (Brady 12-30)
+import re as _re
+rep("const PLBL_Z=2.5;","const PLBL_Z=4,PLBL_NUM=5,PLBL_FULL=14;")
+_i=s.index("// where a plan's address goes:");_j=s.index("function drawLabels(){",_i)
+s=s[:_i]+"""// Where a plan's address goes: a spot where the words (one line, or number over street) sit fully inside the plan's own lots, nearest the middle.
+// Plans sharing a lot stay near their own mark. When the address doesn't fit yet, just its house number (from PLBL_NUM), else nothing until zoomed in more;
+// at PLBL_FULL it shows anyway, for lots too small to ever fit.
+function plblFit(p,t,s,all,placed){const pt=P(p.lon,p.lat),m=t.match(/^(\\S+)\\s+(.+)$/),F=[[t]];if(m){F.push([m[1],m[2]]);const w=m[2].split(' ');if(w.length>2){let k=1,bd=1e9;for(let i=1;i<w.length;i++){const d=Math.max(w.slice(0,i).join(' ').length,w.slice(i).join(' ').length);if(d<bd){bd=d;k=i}}F.push([m[1],w.slice(0,k).join(' '),w.slice(k).join(' ')])}}
+  const N=m&&1/s>=PLBL_NUM&&/^\\d/.test(m[1])?[[m[1]]]:[];
+  const box=(c,L)=>{const hw=Math.max(...L.map(x=>x.length))*3.5*s+2*s,hh=(L.length*6.5+1)*s;return[c[0]-hw,c[1]-hh,c[0]+hw,c[1]+hh]};
+  const free=b=>b[0]>=VB.x&&b[2]<=VB.x+VB.w&&b[1]>=VB.y&&b[3]<=VB.y+VB.h&&!placed.some(q=>!(b[2]<q[0]||b[0]>q[2]||b[3]<q[1]||b[1]>q[3]));
+  const mine=PAR&&PAR.n?all.filter(([id])=>id===p.id).map(([,i])=>i):[];
+  if(mine.length){const on=(x,y)=>mine.some(i=>inParcel(i,x,y)),shared=all.some(([id,i])=>id!==p.id&&mine.includes(i));
+    const fits=b=>{for(let k=0;k<=8;k++){const x=b[0]+(b[2]-b[0])*k/8;if(!on(x,b[1])||!on(x,(b[1]+b[3])/2)||!on(x,b[3]))return false}return true};
+    const B=[1e9,1e9,-1e9,-1e9];for(const i of mine){const q=PAR.bb[i];B[0]=Math.min(B[0],q[0]);B[1]=Math.min(B[1],q[1]);B[2]=Math.max(B[2],q[2]);B[3]=Math.max(B[3],q[3])}
+    if(B[2]<VB.x||B[0]>VB.x+VB.w||B[3]<VB.y||B[1]>VB.y+VB.h)return null;
+    const C=shared?pt:[(B[0]+B[2])/2,(B[1]+B[3])/2],V=[Math.max(B[0],VB.x),Math.max(B[1],VB.y),Math.min(B[2],VB.x+VB.w),Math.min(B[3],VB.y+VB.h)],c=[C,pt];
+    for(let a=1;a<16;a++)for(let b=1;b<16;b++)c.push([V[0]+(V[2]-V[0])*a/16,V[1]+(V[3]-V[1])*b/16]);
+    c.sort((a,b)=>(a[0]-C[0])**2+(a[1]-C[1])**2-(b[0]-C[0])**2-(b[1]-C[1])**2);
+    for(const L of F.concat(N))for(const q of c){const b=box(q,L);if(free(b)&&fits(b))return{c:q,L,b}}
+    if(1/s<PLBL_FULL)return null}
+  else if(1/s<PLBL_FULL)return null;
+  for(const q of [pt,[pt[0],pt[1]+16*s]])for(const L of N.concat(F.slice().reverse())){const b=box(q,L);if(free(b))return{c:q,L,b}}return null}
+"""+s[_j:]
+_i=s.index("const [x,y]=plblAt(p,s,lots);");_e='data-pl="${esc(p.id)}">${esc(t)}</text>`}';_j=s.index(_e,_i)+len(_e)
+s=s[:_i]+"""const t=String(p.address||p.name||'').split(',')[0].trim();if(!t)continue;const f=plblFit(p,t,s,lots,placed);if(!f)continue;placed.push(f.b);const [x,y]=f.c;
+    out+=`<text x="${x}" y="${y}" font-size="${12*s}" text-anchor="middle" dominant-baseline="middle" class="plbl" stroke-width="${3.5*s}" paint-order="stroke" font-weight="700" data-pl="${esc(p.id)}">${f.L.length>1?f.L.map((l,i)=>`<tspan x="${x}" y="${y+(i-(f.L.length-1)/2)*13*s}">${esc(l)}</tspan>`).join(''):esc(f.L[0])}</text>`}"""+s[_j:]
 open(sys.argv[2],'w').write(s)
 print('index ok',len(s))
