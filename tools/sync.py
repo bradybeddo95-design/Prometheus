@@ -16,7 +16,10 @@ PF=os.environ.get('PROM_FILES','/mnt/project-files'); APP=PF+'/prefire-app'; KEY
 ITER=600000; SHOW={'draft':'draft','fieldchecked':'draft','complete':'complete'}
 STATIC=['basemap.json','parcels.txt','parcel-info.json','streets.json','h2c.js','jspdf.js','qr.js']
 NAMES={'u_EmrmcNySoI9u03TSl6inDQ':'Brady','claude':'claude'}
-b64=lambda b:base64.b64encode(b).decode(); J=lambda o:json.dumps(o,sort_keys=True,ensure_ascii=False)
+b64=lambda b:base64.b64encode(b).decode()
+# 142.0 (Python) and 142 (a browser) are the same number: without this a merge keeps both copies of an item
+whole=lambda o:int(o) if isinstance(o,float) and o.is_integer() else {k:whole(v) for k,v in o.items()} if isinstance(o,dict) else [whole(v) for v in o] if isinstance(o,list) else o
+J=lambda o:json.dumps(whole(o),sort_keys=True,ensure_ascii=False)
 norm=lambda c:re.sub(r'[^a-z0-9]','',c.lower())
 def seal(k,b): iv=secrets.token_bytes(12); return iv+AESGCM(k).encrypt(iv,b,None)
 def unseal(k,b): return AESGCM(k).decrypt(b[:12],b[12:],None)

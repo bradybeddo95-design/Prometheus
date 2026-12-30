@@ -187,5 +187,18 @@ if LB in s:
 # No "Replaces old D6 plan" mark on a plan's page either (Brady 12-28); the records stay
 RP="${repOld(p)?'<div style=\"margin-top:4px\">'+REPCK+'</div>':''}"
 if RP in s: rep(RP,'')
+# Map icons on floor layouts (Brady 12-30 9:47 PT): building equipment placed up to 25 ft outside the wall also counts, when that building is clearly
+# the nearest one; the copy stays fully inside the drawing and is skipped where the same icon was already placed by hand. Skips itself once the app has it.
+if 'mirNear' not in s:
+    rep("if(!D.svg||!D.bl)return out;","if(!D.svg||!D.bl)return out;out.all=D.bl.filter(b=>b.b).map(b=>b.b);")
+    rep("function mirrorSvgs(d){","""const MIRK=new Set(['knox','lock','fdc','riser','facp','gas','elec','water','stand','piv','elev','stair','roof','rtu','dext','other']);
+function mirNear(M,u,b){const D=q=>Math.hypot(Math.max(q[0]-u.x,0,u.x-q[1]),Math.max(q[2]-u.y,0,u.y-q[3])),k=Math.min(b[1]-b[0],b[3]-b[2]),me=D(b);if(me<=Math.max(3,.08*k))return true;
+  if(!MIRK.has(u.i)||me>Math.min(25,.25*k))return false;return (M.all||[]).every(q=>q.join()===b.join()||D(q)>=me*1.5)}
+function mirrorSvgs(d){""")
+    rep("if(u.m==null)mirrorSvgs(d).forEach(o=>{const [x0,x1,z0,z1]=o.b;const pd=Math.max(3,.08*Math.min(x1-x0,z1-z0));if(!(u.x>=x0-pd&&u.x<=x1+pd&&u.y>=z0-pd&&u.y<=z1+pd)||x1<=x0||z1<=z0)return;",
+        "if(u.m==null)mirrorSvgs(d).forEach(o=>{const [x0,x1,z0,z1]=o.b;if(x1<=x0||z1<=z0||!mirNear(mirrorSvgs(d),u,o.b))return;const f2=fsOf(o.sv),hw=f2*.62*(u.z||1);")
+    rep("cl=(v,a,w)=>w?Math.min(a+w,Math.max(a,v)):v;","cl=(v,a,w,e)=>w>2*hw+(e||0)?Math.min(a+w-hw-(e||0),Math.max(a+hw,v)):v;")
+    rep("vbL.x,vbL.width)","vbL.x,vbL.width,u.i==='fdc'?f2*2.8*(u.z||1):0)")  # the word FDC sits to the right of its icon
+    rep("tg2=turnG(o.sv);let g2=","tg2=turnG(o.sv);if(units.some(w=>w.i===u.i&&w.m!=null&&placeable(d)[w.m]===o.sv&&Math.hypot(w.x-lx,w.y-ly)<f2*2.5))return;let g2=")
 open(sys.argv[2],'w').write(s)
 print('index ok',len(s))
