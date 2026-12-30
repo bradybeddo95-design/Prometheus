@@ -76,11 +76,12 @@ function cols(){const l=apply(clone(live),pending),out={plans:{},field:l.field||
 function snap(name){const c=cols()[name]||{};const docs=Object.keys(c).map(id=>({id,exists:true,data:()=>clone(c[id])}));return{docs,empty:!docs.length,size:docs.length,metadata:{fromCache:!loaded},forEach:f=>docs.forEach(f)}}
 let last={};
 function notify(){for(const l of listeners){try{const s=snap(l.name),j=JSON.stringify(s.docs.map(d=>[d.id,d.data()]));if(l.j===j)continue;l.j=j;l.cb(s)}catch(e){console.warn(e)}}badge()}
-async function load(){
+let saves=0;   // a refresh that began before a save finished holds the older copy: showing it would snap a moved icon back (Brady 12-30)
+async function load(){const s0=saves;
   plansDoc=JSON.parse(await openText(K||O,await file(K?'data/plans.bin':'data/pub.bin')));
   let lb=null;if(isEd()){try{lb=(await apiFile(LIVE)).bytes}catch(e){if(e.code==='bad-key')note('Your editor access stopped working. Ask the plan manager for a new code.');}}
-  if(!lb)lb=await file(LIVE);
-  live=await readLive(lb);loaded=true;offline=!!savedAt;notify();
+  if(!lb&&!(loaded&&isEd()))lb=await file(LIVE);   // the published file lags a minute or two behind an editor's own saves
+  const got=lb&&await readLive(lb);if(got&&(saves===s0||!loaded))live=got;loaded=true;offline=!!savedAt;notify();
   if(window.promOffline)promOffline({offline,saved:savedAt,files:Object.values(plansDoc.plans||{}).map(p=>p.file).filter(Boolean)})}
 
 /* change requests from people without a code (Brady 12-22): they go to a small mailbox script in the manager's Google account
@@ -109,7 +110,7 @@ const flush=()=>chain=chain.then(doFlush,doFlush);
 async function doFlush(){if(!pending.length||!isEd())return;let st=0;
   for(let i=0;i<6;i++){const g=await apiFile(LIVE);const cur=g.bytes?await readLive(g.bytes):{field:{},changes:{},status:{}};
     const ops=pending.slice(),next=apply(cur,ops);const r=await apiPut(LIVE,await packLive(next),g.sha,'Field edits');
-    if(r.ok){live=next;pending=pending.slice(ops.length);put(PEND,pending.length?pending:null);notify();return}
+    if(r.ok){saves++;live=next;pending=pending.slice(ops.length);put(PEND,pending.length?pending:null);notify();return}
     st=r.status;if(st!==409&&st!==422)break;await new Promise(f=>setTimeout(f,300*(i+1)+Math.random()*400))}
   throw err(st===401?'bad-key':st===403||st===404?'no-permission':'not-saved','GitHub answered '+st)}
 async function write(c,id,op,d){
