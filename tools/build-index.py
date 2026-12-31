@@ -227,5 +227,10 @@ function plblFit(p,t,s,all,placed){const pt=P(p.lon,p.lat),m=t.match(/^(\\S+)\\s
 _i=s.index("const [x,y]=plblAt(p,s,lots);");_e='data-pl="${esc(p.id)}">${esc(t)}</text>`}';_j=s.index(_e,_i)+len(_e)
 s=s[:_i]+"""const t=String(p.address||p.name||'').split(',')[0].trim();if(!t)continue;const f=plblFit(p,t,s,lots,placed);if(!f)continue;placed.push(f.b);const [x,y]=f.c;
     out+=`<text x="${x}" y="${y}" font-size="${12*s}" text-anchor="middle" dominant-baseline="middle" class="plbl" stroke-width="${3.5*s}" paint-order="stroke" font-weight="700" data-pl="${esc(p.id)}">${f.L.length>1?f.L.map((l,i)=>`<tspan x="${x}" y="${y+(i-(f.L.length-1)/2)*13*s}">${esc(l)}</tspan>`).join(''):esc(f.L[0])}</text>`}"""+s[_j:]
+# No "not an official plan" warning on any plan (Brady 12-30): not in the page, not in the short phone banner
+_o="h.append(el('p','mu-w',(done?'':'Not field-verified. ')+'Not an official Fire District 6 plan.'));"
+if _o in s: rep(_o,"if(!done)h.append(el('p','mu-w','Not field-verified.'));")
+rep("*(window.__v3f||1))')}","*(window.__v3f||1))').replace(/<span class=\"unoff\"[^>]*>[^<]*<\\/span>/g,'')}")
+if 'ot an official' in s or "NOT_OFFICIAL='" in s: sys.exit('the "not official" warning is still in the page')
 open(sys.argv[2],'w').write(s)
 print('index ok',len(s))
