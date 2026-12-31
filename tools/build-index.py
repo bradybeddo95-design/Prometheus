@@ -232,10 +232,5 @@ _o="h.append(el('p','mu-w',(done?'':'Not field-verified. ')+'Not an official Fir
 if _o in s: rep(_o,"if(!done)h.append(el('p','mu-w','Not field-verified.'));")
 rep("*(window.__v3f||1))')}","*(window.__v3f||1))').replace(/<span class=\"unoff\"[^>]*>[^<]*<\\/span>/g,'')}")
 if 'ot an official' in s or "NOT_OFFICIAL='" in s: sys.exit('the "not official" warning is still in the page')
-# print preview: a tapped 3D link opens in a new tab, not inside the preview frame
-for x,y in (("a.href=url;const sv=","a.href=url;a.target='_blank';const sv="),("la.href=url;la.textContent","la.href=url;la.target='_blank';la.textContent")):
-    if y not in s:
-        if s.count(x)!=1: sys.exit('print 3D link changed: '+x)
-        s=s.replace(x,y)
 open(sys.argv[2],'w').write(s)
 print('index ok',len(s))
