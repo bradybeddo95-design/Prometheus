@@ -232,6 +232,8 @@ _o="h.append(el('p','mu-w',(done?'':'Not field-verified. ')+'Not an official Fir
 if _o in s: rep(_o,"if(!done)h.append(el('p','mu-w','Not field-verified.'));")
 rep("*(window.__v3f||1))')}","*(window.__v3f||1))').replace(/<span class=\"unoff\"[^>]*>[^<]*<\\/span>/g,'')}")
 if 'ot an official' in s or "NOT_OFFICIAL='" in s: sys.exit('the "not official" warning is still in the page')
+# Clear button in the map search too (Brady 1-1); the app adds it to the library box
+if "addClr($('#mq'))" not in s: rep("drawPins();loadParcels();mapSearch();","drawPins();loadParcels();mapSearch();addClr($('#mq'));")
 open(sys.argv[2],'w').write(s)
 import subprocess,os;subprocess.run([sys.executable,os.path.join(os.path.dirname(os.path.abspath(__file__)),'print-short.py'),sys.argv[2]],check=True)   # shorter printed banner; skips itself once the app has it
 print('index ok',len(s))
